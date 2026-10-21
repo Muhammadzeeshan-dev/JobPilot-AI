@@ -36,6 +36,11 @@ export class MockSyncRepository implements SyncRepository {
     return id;
   }
 
+  async findSourceBySlug(slug: string): Promise<number | null> {
+    const existing = this.sources.get(slug);
+    return existing ? existing.id : null;
+  }
+
   async updateSourceHealth(health: SourceHealthOutcome): Promise<void> {
     const existing = this.sources.get(health.sourceSlug);
     if (existing) {

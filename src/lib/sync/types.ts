@@ -62,6 +62,7 @@ export interface SyncStats {
  */
 export interface SyncRepository {
   ensureSource(seed: SeedSource): Promise<number>;
+  findSourceBySlug?(slug: string): Promise<number | null>;
   updateSourceHealth(health: SourceHealthOutcome): Promise<void>;
   findJobBySourceKey(sourceId: number, sourceJobId: string): Promise<ExistingJobSummary | null>;
   findActiveJobsBySource(sourceId: number): Promise<ExistingJobSummary[]>;

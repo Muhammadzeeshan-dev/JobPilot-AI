@@ -79,7 +79,8 @@ test('Sync Pipeline: Dry-run mode accurately calculates insert and update plans 
   assert.equal(dryRun1.updatedCount, 0);
   assert.equal(dryRun1.actionPlan.length, 1);
   assert.equal(dryRun1.actionPlan[0].action, 'insert');
-  assert.equal(repo.jobs.size, 0); // Verified: Zero mutations in dry-run mode
+  assert.equal(repo.jobs.size, 0); // Verified: Zero job mutations in dry-run mode
+  assert.equal(repo.sources.size, 0); // Verified: Zero source records created in dry-run mode
 
   // Now perform actual live sync into mock repo
   const liveSync = await synchronizeFeeds({
@@ -322,4 +323,157 @@ test('Sync Pipeline: Graceful error handling on database write failure without s
 
   assert.equal(result.insertedCount, 0);
   assert.ok(result.diagnostics.some((d) => d.includes('Simulated database write failure')));
+
+  // Health record in repo accurately reflects the persistence write failure instead of misleading success
+  const storedHealth = repo.sources.get('remoteok')?.health;
+  assert.equal(storedHealth?.isSuccess, false);
+  assert.ok(storedHealth?.errorMessage?.includes('failed database persistence'));
+});
+
+test('Sync Pipeline: Database write failure skips lifecycle closure of unobserved jobs', async () => {
+  resetIngestionLock();
+  const repo = new MockSyncRepository();
+  const sourceId = await repo.ensureSource({
+    name: 'RemoteOK',
+    slug: 'remoteok',
+    baseUrl: 'https://remoteok.com',
+    pollIntervalMinutes: 240,
+  });
+
+  // Pre-seed an active job that has been unobserved for 20 days
+  const oldActiveJob = {
+    id: 99,
+    sourceId,
+    sourceJobId: 'rok-old-active',
+    contentHash: 'hash-old',
+    title: 'Senior Engineer',
+    company: 'OldCo',
+    lastSeenAt: new Date('2026-09-30T00:00:00Z'), // 21 days ago
+    discoveredAt: new Date('2026-09-01T00:00:00Z'),
+    isActive: true,
+    url: 'https://remoteok.com/jobs/99',
+    canonicalUrl: 'https://remoteok.com/jobs/99',
+    jobType: 'Full-time',
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 95,
+  };
+  repo.jobs.set(oldActiveJob.id, oldActiveJob);
+
+  // Incoming new job arrives, but DB persistence throws an error
+  repo.simulateFailureOnSlug = 'remoteok';
+  const incomingJob = {
+    sourceSlug: 'remoteok',
+    sourceJobId: 'rok-new',
+    title: 'New Engineer',
+    normalizedTitle: 'new engineer',
+    company: 'NewCo',
+    normalizedCompany: 'newco',
+    location: 'Remote',
+    isRemote: true,
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 90,
+    eligibilityReasons: [],
+    eligibilityEvidence: {},
+    jobType: 'Full-time',
+    url: 'https://remoteok.com/jobs/new',
+    canonicalUrl: 'https://remoteok.com/jobs/new',
+    description: null,
+    salarySnippet: null,
+    contentHash: 'hash-new',
+    publishedAt: null,
+    attribution: {
+      sourceName: 'RemoteOK',
+      sourceSlug: 'remoteok',
+      sourceUrl: 'https://remoteok.com',
+      listingUrl: 'https://remoteok.com/jobs/new',
+      attributionText: 'RemoteOK',
+    },
+  };
+
+  const adapter = createMockAdapter('remoteok', [incomingJob], true);
+
+  const result = await synchronizeFeeds({
+    repository: repo,
+    customAdapters: [adapter],
+    dryRun: false,
+  });
+
+  // Closure evaluation MUST be skipped because persistence failed
+  assert.equal(result.closedCount, 0);
+  assert.equal(repo.jobs.get(99)?.isActive, true); // Retains active status!
+  assert.ok(result.diagnostics.some((d) => d.includes('Lifecycle closure evaluation skipped')));
+});
+
+test('Sync Pipeline: Omitted or disabled adapters never evaluate or close existing stored jobs', async () => {
+  resetIngestionLock();
+  const repo = new MockSyncRepository();
+  const sourceId = await repo.ensureSource({
+    name: 'Arbeitnow',
+    slug: 'arbeitnow',
+    baseUrl: 'https://www.arbeitnow.com',
+    pollIntervalMinutes: 360,
+  });
+
+  // Pre-seed an active job for Arbeitnow that is 25 days old
+  const arbeitnowJob = {
+    id: 201,
+    sourceId,
+    sourceJobId: 'arb-201',
+    contentHash: 'hash-arb-201',
+    title: 'Backend Developer',
+    company: 'EuroCo',
+    lastSeenAt: new Date('2026-09-25T00:00:00Z'),
+    discoveredAt: new Date('2026-09-01T00:00:00Z'),
+    isActive: true,
+    url: 'https://arbeitnow.com/jobs/201',
+    canonicalUrl: 'https://arbeitnow.com/jobs/201',
+    jobType: 'Full-time',
+    eligibilityStatus: 'likely',
+    eligibilityConfidence: 75,
+  };
+  repo.jobs.set(arbeitnowJob.id, arbeitnowJob);
+
+  // Sync only remoteok, completely omitting arbeitnow
+  const remoteOkJob = {
+    sourceSlug: 'remoteok',
+    sourceJobId: 'rok-active-1',
+    title: 'Site Reliability Engineer',
+    normalizedTitle: 'site reliability engineer',
+    company: 'SRE Co',
+    normalizedCompany: 'sre co',
+    location: 'Remote',
+    isRemote: true,
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 90,
+    eligibilityReasons: [],
+    eligibilityEvidence: {},
+    jobType: 'Full-time',
+    url: 'https://remoteok.com/jobs/1',
+    canonicalUrl: 'https://remoteok.com/jobs/1',
+    description: null,
+    salarySnippet: null,
+    contentHash: 'hash-rok-1',
+    publishedAt: null,
+    attribution: {
+      sourceName: 'RemoteOK',
+      sourceSlug: 'remoteok',
+      sourceUrl: 'https://remoteok.com',
+      listingUrl: 'https://remoteok.com/jobs/1',
+      attributionText: 'RemoteOK',
+    },
+  };
+
+  const remoteOkAdapter = createMockAdapter('remoteok', [remoteOkJob]);
+
+  const result = await synchronizeFeeds({
+    repository: repo,
+    customAdapters: [remoteOkAdapter],
+    adapterSlugs: ['remoteok'], // Arbeitnow is omitted
+    dryRun: false,
+  });
+
+  // Arbeitnow was omitted: its 25-day-old job was NOT closed
+  assert.equal(repo.jobs.get(201)?.isActive, true);
+  assert.equal(result.closedCount, 0);
+  assert.equal(result.insertedCount, 1);
 });

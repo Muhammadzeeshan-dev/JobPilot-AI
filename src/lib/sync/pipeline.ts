@@ -94,30 +94,27 @@ export async function synchronizeFeeds(
     const sourceJobs = jobsBySource.get(seed.slug) ?? [];
 
     let sourceId = 0;
-    try {
-      sourceId = await repo.ensureSource(seed);
-    } catch (seedErr) {
-      diagnostics.push(
-        `Failed to seed/verify source registry for "${seed.slug}": ${
-          seedErr instanceof Error ? seedErr.message : String(seedErr)
-        }`
-      );
-      continue;
-    }
-
-    // Update source health in repository if available
-    if (health) {
-      if (!dryRun) {
-        try {
-          await repo.updateSourceHealth(health);
-        } catch (healthErr) {
-          diagnostics.push(`Failed to update health telemetry for "${seed.slug}": ${String(healthErr)}`);
-        }
+    if (dryRun) {
+      if (repo.findSourceBySlug) {
+        const existingId = await repo.findSourceBySlug(seed.slug);
+        sourceId = existingId ?? 0;
+      }
+    } else {
+      try {
+        sourceId = await repo.ensureSource(seed);
+      } catch (seedErr) {
+        diagnostics.push(
+          `Failed to seed/verify source registry for "${seed.slug}": ${
+            seedErr instanceof Error ? seedErr.message : String(seedErr)
+          }`
+        );
+        continue;
       }
     }
 
     // Set of observed job IDs from this source in the current poll
     const observedJobIds = new Set<string>();
+    let upsertFailures = 0;
 
     // 4. Upsert/Plan observed jobs
     for (const job of sourceJobs) {
@@ -154,6 +151,7 @@ export async function synchronizeFeeds(
           else if (outcome.action === 'updated') updatedCount++;
           else unchangedCount++;
         } catch (upsertErr) {
+          upsertFailures++;
           diagnostics.push(
             `Failed to upsert job [${job.sourceJobId}] from ${seed.slug}: ${
               upsertErr instanceof Error ? upsertErr.message : String(upsertErr)
@@ -163,11 +161,34 @@ export async function synchronizeFeeds(
       }
     }
 
+    // Determine effective source health accounting for persistence outcome
+    const effectiveHealth = health ? { ...health } : undefined;
+    if (effectiveHealth && !dryRun) {
+      if (upsertFailures > 0) {
+        effectiveHealth.errorCount += upsertFailures;
+        const writeMsg = `${upsertFailures} job(s) failed database persistence`;
+        effectiveHealth.errorMessage = effectiveHealth.errorMessage
+          ? `${effectiveHealth.errorMessage}; ${writeMsg}`
+          : writeMsg;
+
+        if (upsertFailures === sourceJobs.length && sourceJobs.length > 0) {
+          // If all jobs failed to persist, source synchronization cannot be treated as successful
+          effectiveHealth.isSuccess = false;
+        }
+      }
+
+      try {
+        await repo.updateSourceHealth(effectiveHealth);
+      } catch (healthErr) {
+        diagnostics.push(`Failed to update health telemetry for "${seed.slug}": ${String(healthErr)}`);
+      }
+    }
+
     // 5. Lifecycle Grace Evaluation for unobserved jobs
-    // Safety check: NEVER evaluate closure if source poll failed!
-    if (!health || !health.isSuccess) {
+    // Safety check: NEVER evaluate closure if source poll or database write was unsuccessful!
+    if (!effectiveHealth || !effectiveHealth.isSuccess) {
       diagnostics.push(
-        `Lifecycle closure evaluation skipped for "${seed.slug}": Source poll was unsuccessful or failed.`
+        `Lifecycle closure evaluation skipped for "${seed.slug}": Source poll or database persistence was unsuccessful.`
       );
       continue;
     }

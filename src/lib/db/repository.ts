@@ -40,6 +40,18 @@ export class DrizzleSyncRepository implements SyncRepository {
     return result[0].id;
   }
 
+  async findSourceBySlug(slug: string): Promise<number | null> {
+    const db = getDb();
+
+    const rows = await db
+      .select({ id: jobSources.id })
+      .from(jobSources)
+      .where(eq(jobSources.slug, slug))
+      .limit(1);
+
+    return rows[0]?.id ?? null;
+  }
+
   async updateSourceHealth(health: SourceHealthOutcome): Promise<void> {
     const db = getDb();
 
