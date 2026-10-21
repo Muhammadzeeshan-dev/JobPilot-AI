@@ -96,12 +96,25 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
+## External Feed Adapters (Phase 2B)
+
+Located in `src/lib/ingestion/`:
+
+- **Safe HTTP Client (`safeFetchJson`)**: Bounded retries (exponential backoff), request timeouts (`AbortSignal.timeout`), and identifying User-Agent (`JobPilotAI/1.0 (+https://github.com/Muhammadzeeshan-dev/JobPilot-AI)`).
+- **RemoteOK Adapter (`RemoteOkAdapter`)**: Ingests from `https://remoteok.com/api`, skips initial legal metadata, parses tags/salaries, and preserves attribution.
+- **Arbeitnow Adapter (`ArbeitnowAdapter`)**: Ingests from `https://www.arbeitnow.com/api/job-board-api`, respects `remote: boolean` flag, and normalizes epoch timestamps.
+- **Jobicy Adapter (`JobicyAdapter`)**: Ingests from `https://jobicy.com/api/v2/remote-jobs`, extracts geographic zones, formats salary ranges, and provides fallback ID hashing.
+- **Ingestion Runner (`runIngestionBatch`)**: Coordinates multi-provider ingestion, prevents concurrent overlapping runs with an in-process lock, and detects cross-source similarity clusters without writing to a live database.
+
+---
+
 ## Roadmap
 
 - **Phase 0:** Environment & Repository Audit (Complete)
 - **Phase 1:** Minimal, Verified Foundation (Complete)
 - **Phase 2A:** Safe Data Foundation & Conservative Eligibility Engine (Complete)
-- **Phase 2B:** External Feed Adapters (RemoteOK, Arbeitnow, Jobicy) & Ingestion Pipeline
+- **Phase 2B:** External Feed Adapters (RemoteOK, Arbeitnow, Jobicy) (Complete)
+- **Phase 2C:** Database Persistence & Feed Synchronization Pipeline (Next)
 - **Phase 3:** Resume Parsing & Explainable Skill Matching
 - **Phase 4:** Tailored Cover Letters & Human-in-the-Loop Review Staging
 - **Phase 5:** Notifications, Application Deadlines & Analytics
