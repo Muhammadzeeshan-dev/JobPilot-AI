@@ -1,0 +1,243 @@
+import type {
+  SyncConfig,
+  SyncStats,
+  SyncRepository,
+  JobSyncActionPlan,
+} from './types.ts';
+import { APPROVED_SOURCE_SEEDS } from './seeds.ts';
+import { evaluateMissingJobLifecycle } from './lifecycle.ts';
+import {
+  runIngestionBatch,
+  isIngestionLocked,
+} from '../ingestion/runner.ts';
+import type { JobFeedAdapter } from '../ingestion/types.ts';
+
+export interface SynchronizeFeedsOptions extends SyncConfig {
+  repository: SyncRepository;
+  customAdapters?: JobFeedAdapter[];
+  customFetch?: typeof fetch;
+}
+
+/**
+ * Orchestrates end-to-end feed synchronization with full lifecycle grace period management,
+ * idempotent upserts, and comprehensive dry-run support.
+ *
+ * Safety guarantees:
+ * 1. Checks in-process lock to prevent overlapping synchronization runs.
+ * 2. Seeds approved source records idempotently.
+ * 3. Never overwrites existing useful fields (salary, published dates) with nulls.
+ * 4. Never closes jobs if the source poll was unsuccessful.
+ * 5. Applies configurable grace periods before transitioning unobserved jobs to closed.
+ * 6. Dry-run mode calculates exact planned actions without database modifications.
+ */
+export async function synchronizeFeeds(
+  options: SynchronizeFeedsOptions
+): Promise<SyncStats> {
+  const startTime = Date.now();
+  const dryRun = options.dryRun ?? false;
+  const repo = options.repository;
+
+  const diagnostics: string[] = [];
+  const actionPlan: JobSyncActionPlan[] = [];
+
+  let insertedCount = 0;
+  let updatedCount = 0;
+  let unchangedCount = 0;
+  let closedCount = 0;
+  let inGraceCount = 0;
+
+  // 1. Check concurrency lock
+  if (isIngestionLocked()) {
+    return {
+      dryRun,
+      totalFetched: 0,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 0,
+      closedCount: 0,
+      inGraceCount: 0,
+      duplicateDroppedCount: 0,
+      sourceHealth: [],
+      crossSourceClusters: {},
+      actionPlan: [],
+      diagnostics: ['Synchronization aborted: Ingestion run is currently locked by an active process.'],
+      durationMs: Date.now() - startTime,
+    };
+  }
+
+  // 2. Fetch & normalize batch via ingestion runner
+  const batch = await runIngestionBatch({
+    adapterSlugs: options.adapterSlugs,
+    customAdapters: options.customAdapters,
+    customFetch: options.customFetch,
+    interAdapterDelayMs: options.interAdapterDelayMs ?? 100,
+  });
+
+  diagnostics.push(...batch.diagnostics);
+
+  // Group fetched jobs by source slug
+  const jobsBySource = new Map<string, typeof batch.jobs>();
+  for (const job of batch.jobs) {
+    if (!jobsBySource.has(job.sourceSlug)) {
+      jobsBySource.set(job.sourceSlug, []);
+    }
+    jobsBySource.get(job.sourceSlug)!.push(job);
+  }
+
+  // 3. Process each approved source
+  for (const seed of APPROVED_SOURCE_SEEDS) {
+    if (options.adapterSlugs && !options.adapterSlugs.includes(seed.slug)) {
+      continue;
+    }
+
+    const health = batch.health.find((h) => h.sourceSlug === seed.slug);
+    const sourceJobs = jobsBySource.get(seed.slug) ?? [];
+
+    let sourceId = 0;
+    try {
+      sourceId = await repo.ensureSource(seed);
+    } catch (seedErr) {
+      diagnostics.push(
+        `Failed to seed/verify source registry for "${seed.slug}": ${
+          seedErr instanceof Error ? seedErr.message : String(seedErr)
+        }`
+      );
+      continue;
+    }
+
+    // Update source health in repository if available
+    if (health) {
+      if (!dryRun) {
+        try {
+          await repo.updateSourceHealth(health);
+        } catch (healthErr) {
+          diagnostics.push(`Failed to update health telemetry for "${seed.slug}": ${String(healthErr)}`);
+        }
+      }
+    }
+
+    // Set of observed job IDs from this source in the current poll
+    const observedJobIds = new Set<string>();
+
+    // 4. Upsert/Plan observed jobs
+    for (const job of sourceJobs) {
+      observedJobIds.add(job.sourceJobId);
+
+      const existing = await repo.findJobBySourceKey(sourceId, job.sourceJobId);
+
+      if (dryRun) {
+        if (!existing) {
+          insertedCount++;
+          actionPlan.push({
+            action: 'insert',
+            sourceSlug: seed.slug,
+            sourceJobId: job.sourceJobId,
+            title: job.title,
+            company: job.company,
+            reason: 'New vacancy not previously seen in repository.',
+          });
+        } else {
+          updatedCount++;
+          actionPlan.push({
+            action: 'update',
+            sourceSlug: seed.slug,
+            sourceJobId: job.sourceJobId,
+            title: job.title,
+            company: job.company,
+            reason: 'Existing vacancy rediscovered; refreshing lastSeenAt and preserving existing data.',
+          });
+        }
+      } else {
+        try {
+          const outcome = await repo.upsertJob(job, sourceId);
+          if (outcome.action === 'inserted') insertedCount++;
+          else if (outcome.action === 'updated') updatedCount++;
+          else unchangedCount++;
+        } catch (upsertErr) {
+          diagnostics.push(
+            `Failed to upsert job [${job.sourceJobId}] from ${seed.slug}: ${
+              upsertErr instanceof Error ? upsertErr.message : String(upsertErr)
+            }`
+          );
+        }
+      }
+    }
+
+    // 5. Lifecycle Grace Evaluation for unobserved jobs
+    // Safety check: NEVER evaluate closure if source poll failed!
+    if (!health || !health.isSuccess) {
+      diagnostics.push(
+        `Lifecycle closure evaluation skipped for "${seed.slug}": Source poll was unsuccessful or failed.`
+      );
+      continue;
+    }
+
+    const activeStoredJobs = await repo.findActiveJobsBySource(sourceId);
+    const jobsToClose: number[] = [];
+
+    for (const storedJob of activeStoredJobs) {
+      // Only inspect jobs not present in the current successful poll
+      if (observedJobIds.has(storedJob.sourceJobId)) {
+        continue;
+      }
+
+      const lifecycle = evaluateMissingJobLifecycle(
+        storedJob,
+        observedJobIds,
+        new Date(),
+        {
+          gracePeriodDays: options.gracePeriodDays ?? 14,
+          minMissedPollsToClose: options.minMissedPollsToClose ?? 3,
+        }
+      );
+
+      if (lifecycle.shouldClose) {
+        closedCount++;
+        actionPlan.push({
+          action: 'close',
+          sourceSlug: seed.slug,
+          sourceJobId: storedJob.sourceJobId,
+          title: storedJob.title,
+          company: storedJob.company,
+          reason: lifecycle.reason,
+        });
+        jobsToClose.push(storedJob.id);
+      } else if (lifecycle.isInGrace) {
+        inGraceCount++;
+        actionPlan.push({
+          action: 'in_grace',
+          sourceSlug: seed.slug,
+          sourceJobId: storedJob.sourceJobId,
+          title: storedJob.title,
+          company: storedJob.company,
+          reason: lifecycle.reason,
+        });
+      }
+    }
+
+    // Close expired jobs if not dry-run
+    if (!dryRun && jobsToClose.length > 0) {
+      try {
+        await repo.closeJobs(jobsToClose, 'Exceeded grace period across successful polling cycles.');
+      } catch (closeErr) {
+        diagnostics.push(`Failed to close expired jobs for ${seed.slug}: ${String(closeErr)}`);
+      }
+    }
+  }
+
+  return {
+    dryRun,
+    totalFetched: batch.totalIngested,
+    insertedCount,
+    updatedCount,
+    unchangedCount,
+    closedCount,
+    inGraceCount,
+    duplicateDroppedCount: batch.duplicateWithinSourceCount,
+    sourceHealth: batch.health,
+    crossSourceClusters: batch.crossSourceClusters,
+    actionPlan,
+    diagnostics,
+    durationMs: Date.now() - startTime,
+  };
+}

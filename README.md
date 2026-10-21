@@ -108,13 +108,26 @@ Located in `src/lib/ingestion/`:
 
 ---
 
+## Feed Synchronization Pipeline (Phase 2C)
+
+Located in `src/lib/sync/`:
+
+- **Source Seeding (`APPROVED_SOURCE_SEEDS`)**: Pre-configured registry entries for RemoteOK, Arbeitnow, and Jobicy with respectful polling intervals.
+- **Idempotent Upsert Engine (`upsertJob`)**: Keys strictly on `(source_id, source_job_id)`. Employs PostgreSQL `COALESCE` protection to refresh `last_seen_at` without overwriting existing non-null fields (`salary_snippet`, `published_at`, `description`) with nulls.
+- **Grace Period Lifecycle Manager (`evaluateMissingJobLifecycle`)**: Prevents premature job closure upon single-feed absence (requires both configurable days elapsed, e.g. 14 days, and missed poll counts). Never closes jobs on feed or network failure.
+- **Dry-Run Mode (`synchronizeFeeds({ dryRun: true })`)**: Calculates planned inserts, updates, closures, and in-grace retentions without mutating repository or database state.
+- **Repository Abstraction (`SyncRepository`)**: Enables comprehensive local testing with `MockSyncRepository` while providing production-ready `DrizzleSyncRepository` for live Neon deployments.
+
+---
+
 ## Roadmap
 
 - **Phase 0:** Environment & Repository Audit (Complete)
 - **Phase 1:** Minimal, Verified Foundation (Complete)
 - **Phase 2A:** Safe Data Foundation & Conservative Eligibility Engine (Complete)
 - **Phase 2B:** External Feed Adapters (RemoteOK, Arbeitnow, Jobicy) (Complete)
-- **Phase 2C:** Database Persistence & Feed Synchronization Pipeline (Next)
+- **Phase 2C:** Database Persistence & Feed Synchronization Pipeline (Complete)
+- **Phase 2D:** Live Database Activation & Initial Feed Ingestion (Next)
 - **Phase 3:** Resume Parsing & Explainable Skill Matching
 - **Phase 4:** Tailored Cover Letters & Human-in-the-Loop Review Staging
 - **Phase 5:** Notifications, Application Deadlines & Analytics
