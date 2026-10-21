@@ -8,13 +8,13 @@ import {
   ShieldCheck,
   AlertTriangle,
   Database,
-  ExternalLink,
   Globe,
-  SlidersHorizontal,
-  ChevronRight,
   Layers,
   FileCode2,
+  HelpCircle,
+  XCircle,
 } from 'lucide-react';
+import type { EligibilityStatus } from '@/lib/normalization/eligibility';
 
 interface MockApplication {
   id: number;
@@ -22,7 +22,9 @@ interface MockApplication {
   role: string;
   source: string;
   location: string;
-  openToPakistan: boolean;
+  eligibilityStatus: EligibilityStatus;
+  eligibilityConfidence: number;
+  eligibilityReasons: string[];
   isRemote: boolean;
   status: 'review_pending' | 'saved' | 'applied' | 'interviewing';
   requiresHumanReview: boolean;
@@ -38,7 +40,13 @@ const PLACEHOLDER_APPLICATIONS: MockApplication[] = [
     role: 'Senior Full-Stack Engineer (TypeScript/Go)',
     source: 'RemoteOK',
     location: 'Worldwide Remote',
-    openToPakistan: true,
+    eligibilityStatus: 'likely',
+    eligibilityConfidence: 70,
+    eligibilityReasons: [
+      'Advertised as global/worldwide remote without geographic gating.',
+      'Mentions international B2B contractor and Deel/Oyster infrastructure.',
+      'Timezone flexible / async-first team.',
+    ],
     isRemote: true,
     status: 'review_pending',
     requiresHumanReview: true,
@@ -51,42 +59,56 @@ const PLACEHOLDER_APPLICATIONS: MockApplication[] = [
     company: 'Automattic',
     role: 'Frontend Engineer (React & Next.js)',
     source: 'We Work Remotely',
-    location: 'Worldwide Remote',
-    openToPakistan: true,
+    location: 'Remote (Pakistan / South Asia)',
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 90,
+    eligibilityReasons: [
+      'Explicitly specifies Pakistan as an eligible hiring location.',
+      'Universal global hiring supported.',
+    ],
     isRemote: true,
     status: 'review_pending',
     requiresHumanReview: true,
     deadline: 'Nov 08, 2026',
     publishedAt: 'Oct 20, 2026',
-    notes: 'Explicitly open to applicants in Pakistan. Pending candidate review of custom answers.',
+    notes: 'Explicitly verified open to Pakistan. Pending candidate review of custom answers.',
   },
   {
     id: 103,
-    company: 'Canonical',
+    company: 'Generic Corp',
     role: 'Software Engineer - Cloud Systems',
     source: 'Arbeitnow',
-    location: 'EMEA / APAC Remote',
-    openToPakistan: true,
+    location: 'Remote',
+    eligibilityStatus: 'unknown',
+    eligibilityConfidence: 25,
+    eligibilityReasons: [
+      'Posting uses a generic "remote" label without specifying geographic boundaries, eligible countries, or tax restrictions.',
+    ],
     isRemote: true,
     status: 'applied',
     requiresHumanReview: false,
     deadline: 'Nov 30, 2026',
     publishedAt: null, // Nullable published date demonstration
-    notes: 'Approved and submitted via official careers portal.',
+    notes: 'Submitted via official careers portal.',
   },
   {
     id: 104,
     company: 'Stripe',
     role: 'Backend Systems Engineer',
     source: 'Adzuna API',
-    location: 'Global Remote',
-    openToPakistan: false,
+    location: 'Remote - US Only',
+    eligibilityStatus: 'not_eligible',
+    eligibilityConfidence: 95,
+    eligibilityReasons: [
+      'Restricted exclusively to US citizens, residents, or US-based personnel.',
+      'Requires pre-existing US work authorization without employer sponsorship.',
+    ],
     isRemote: true,
     status: 'saved',
     requiresHumanReview: true,
     deadline: 'Dec 01, 2026',
     publishedAt: 'Oct 18, 2026',
-    notes: 'Requires country-specific eligibility verification before submitting.',
+    notes: 'Ineligible: Disqualified due to US-only citizenship/work authorization restriction.',
   },
 ];
 
@@ -100,13 +122,61 @@ export default function DashboardPage() {
     if (filter === 'review_pending') return app.status === 'review_pending';
     if (filter === 'saved') return app.status === 'saved';
     if (filter === 'applied') return app.status === 'applied';
-    if (filter === 'pakistan') return app.openToPakistan;
+    if (filter === 'confirmed') return app.eligibilityStatus === 'confirmed';
+    if (filter === 'likely') return app.eligibilityStatus === 'likely';
+    if (filter === 'unknown') return app.eligibilityStatus === 'unknown';
+    if (filter === 'not_eligible') return app.eligibilityStatus === 'not_eligible';
     return true;
   });
 
   const handleApprove = (id: number) => {
     if (!approvedIds.includes(id)) {
       setApprovedIds([...approvedIds, id]);
+    }
+  };
+
+  const renderEligibilityBadge = (status: EligibilityStatus, confidence: number) => {
+    switch (status) {
+      case 'confirmed':
+        return (
+          <span className="tag-badge pakistan-verified" title={`Confidence: ${confidence}%`}>
+            <CheckCircle2 size={12} aria-hidden="true" /> Confirmed (PK) {confidence}%
+          </span>
+        );
+      case 'likely':
+        return (
+          <span className="tag-badge remote-global" title={`Confidence: ${confidence}%`}>
+            <Globe size={12} aria-hidden="true" /> Likely Global {confidence}%
+          </span>
+        );
+      case 'unknown':
+        return (
+          <span
+            className="tag-badge"
+            style={{
+              background: 'rgba(245, 158, 11, 0.15)',
+              color: '#fbbf24',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+            }}
+            title={`Confidence: ${confidence}%`}
+          >
+            <HelpCircle size={12} aria-hidden="true" /> Unknown {confidence}%
+          </span>
+        );
+      case 'not_eligible':
+        return (
+          <span
+            className="tag-badge"
+            style={{
+              background: 'rgba(244, 63, 94, 0.15)',
+              color: '#fda4af',
+              border: '1px solid rgba(244, 63, 94, 0.3)',
+            }}
+            title={`Confidence: ${confidence}%`}
+          >
+            <XCircle size={12} aria-hidden="true" /> Ineligible
+          </span>
+        );
     }
   };
 
@@ -121,7 +191,7 @@ export default function DashboardPage() {
           <div>
             <h1 className="brand-title">JobPilot AI</h1>
             <p className="brand-tagline">
-              Phase 1 Foundation • Review-First Application Command Center
+              Phase 2A Data Foundation • Conservative Eligibility & Deduplication
             </p>
           </div>
         </div>
@@ -129,25 +199,26 @@ export default function DashboardPage() {
         <div className="status-badge-group">
           <div className="pill-badge neutral">
             <span className="pulsing-dot" aria-hidden="true" />
-            <span>Node v24 • Next.js App Router</span>
+            <span>Node v24 • Phase 2A Safe Baseline</span>
           </div>
           <div className="pill-badge warning-indicator">
             <Database size={13} aria-hidden="true" />
-            <span>PostgreSQL: Schema Defined (Awaiting Neon Connection)</span>
+            <span>PostgreSQL: Schema Updated (Awaiting Neon Connection)</span>
           </div>
         </div>
       </header>
 
       {/* Prominent Demo Notice */}
-      <section className="notice-banner" aria-label="Phase 1 Notice">
+      <section className="notice-banner" aria-label="Phase 2A Notice">
         <AlertTriangle className="notice-banner-icon" size={22} aria-hidden="true" />
         <div className="notice-banner-text">
-          <h4>Starter Demonstration Mode</h4>
+          <h4>Phase 2A Data Foundation Ready</h4>
           <p>
-            You are viewing the Phase 1 verified architectural baseline. All jobs, statistics, and
-            sources below are <strong>clearly labelled placeholder data</strong> to validate UI
-            responsiveness, Drizzle schema types, and review-first state transitions. No live scraping or
-            database mutations are active in this phase.
+            You are viewing the Phase 2A verified data model and conservative Pakistan eligibility
+            framework. Postings below showcase the 4-state eligibility taxonomy (
+            <strong>Confirmed</strong>, <strong>Likely</strong>, <strong>Unknown</strong>,{' '}
+            <strong>Ineligible</strong>). A generic &quot;remote&quot; label returns unknown; explicit proof is
+            required for confirmation.
           </p>
         </div>
       </section>
@@ -156,42 +227,46 @@ export default function DashboardPage() {
       <section className="stat-grid" aria-label="Key Metrics">
         <div className="stat-card">
           <div className="stat-header">
-            <span className="stat-label">Tracked Opportunities</span>
-            <Briefcase size={18} color="var(--accent-cyan)" aria-hidden="true" />
+            <span className="stat-label">Confirmed Pakistan</span>
+            <CheckCircle2 size={18} color="var(--accent-emerald)" aria-hidden="true" />
           </div>
-          <div className="stat-value">4</div>
-          <div className="stat-subtext">Placeholder applications in pipeline</div>
+          <div className="stat-value">
+            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'confirmed').length}
+          </div>
+          <div className="stat-subtext">Explicit Pakistan mention / verified EOR</div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-label">Likely Global Remote</span>
+            <Globe size={18} color="var(--accent-cyan)" aria-hidden="true" />
+          </div>
+          <div className="stat-value">
+            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'likely').length}
+          </div>
+          <div className="stat-subtext">Worldwide / async / contractor signals</div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-label">Eligibility Unknown</span>
+            <HelpCircle size={18} color="var(--accent-amber)" aria-hidden="true" />
+          </div>
+          <div className="stat-value">
+            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'unknown').length}
+          </div>
+          <div className="stat-subtext">Generic remote label without geo boundaries</div>
         </div>
 
         <div className="stat-card">
           <div className="stat-header">
             <span className="stat-label">Review-First Queue</span>
-            <ShieldCheck size={18} color="var(--accent-amber)" aria-hidden="true" />
+            <ShieldCheck size={18} color="var(--accent-violet)" aria-hidden="true" />
           </div>
           <div className="stat-value">
             {PLACEHOLDER_APPLICATIONS.filter((a) => a.status === 'review_pending').length}
           </div>
           <div className="stat-subtext">Awaiting human sign-off before submission</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Open to Pakistan</span>
-            <Globe size={18} color="var(--accent-emerald)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">
-            {PLACEHOLDER_APPLICATIONS.filter((a) => a.openToPakistan).length}
-          </div>
-          <div className="stat-subtext">Verified remote eligibility filter</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Ingestion Schema Tables</span>
-            <Layers size={18} color="var(--accent-violet)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">3</div>
-          <div className="stat-subtext">job_sources, jobs, applications</div>
         </div>
       </section>
 
@@ -216,31 +291,38 @@ export default function DashboardPage() {
             </button>
             <button
               type="button"
+              className={`tab-btn ${filter === 'confirmed' ? 'active' : ''}`}
+              onClick={() => setFilter('confirmed')}
+            >
+              Confirmed PK (1)
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${filter === 'likely' ? 'active' : ''}`}
+              onClick={() => setFilter('likely')}
+            >
+              Likely Global (1)
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${filter === 'unknown' ? 'active' : ''}`}
+              onClick={() => setFilter('unknown')}
+            >
+              Unknown (1)
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${filter === 'not_eligible' ? 'active' : ''}`}
+              onClick={() => setFilter('not_eligible')}
+            >
+              Ineligible (1)
+            </button>
+            <button
+              type="button"
               className={`tab-btn ${filter === 'review_pending' ? 'active' : ''}`}
               onClick={() => setFilter('review_pending')}
             >
               Review Pending (2)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'pakistan' ? 'active' : ''}`}
-              onClick={() => setFilter('pakistan')}
-            >
-              Pakistan Remote (3)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'applied' ? 'active' : ''}`}
-              onClick={() => setFilter('applied')}
-            >
-              Applied (1)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'saved' ? 'active' : ''}`}
-              onClick={() => setFilter('saved')}
-            >
-              Saved (1)
             </button>
           </nav>
         </div>
@@ -251,7 +333,7 @@ export default function DashboardPage() {
               <tr>
                 <th scope="col">Role & Company</th>
                 <th scope="col">Source Feed</th>
-                <th scope="col">Eligibility</th>
+                <th scope="col">Pakistan Eligibility</th>
                 <th scope="col">Published / Deadline</th>
                 <th scope="col">Human Approval Gate</th>
                 <th scope="col">Action</th>
@@ -269,15 +351,7 @@ export default function DashboardPage() {
                     <td>
                       <span className="tag-badge remote-global">{app.source}</span>
                     </td>
-                    <td>
-                      {app.openToPakistan ? (
-                        <span className="tag-badge pakistan-verified">
-                          <CheckCircle2 size={12} aria-hidden="true" /> Open to Pakistan
-                        </span>
-                      ) : (
-                        <span className="tag-badge remote-global">{app.location}</span>
-                      )}
-                    </td>
+                    <td>{renderEligibilityBadge(app.eligibilityStatus, app.eligibilityConfidence)}</td>
                     <td>
                       <div style={{ fontSize: '0.82rem' }}>
                         <div>
@@ -375,12 +449,14 @@ export default function DashboardPage() {
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <h4 style={{ fontSize: '0.86rem', color: 'var(--accent-cyan)', marginBottom: 6 }}>
-                AI Tailoring & Match Notes (Placeholder)
+              <h4 style={{ fontSize: '0.86rem', color: 'var(--accent-cyan)', marginBottom: 8 }}>
+                Eligibility Analysis & Evidence (Confidence: {selectedApp.eligibilityConfidence}%)
               </h4>
-              <p style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.5 }}>
-                {selectedApp.notes}
-              </p>
+              <ul style={{ paddingLeft: 18, fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.6 }}>
+                {selectedApp.eligibilityReasons.map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
             </div>
 
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 24 }}>
@@ -396,16 +472,18 @@ export default function DashboardPage() {
               >
                 Close
               </button>
-              <button
-                type="button"
-                className="tab-btn active"
-                onClick={() => {
-                  handleApprove(selectedApp.id);
-                  setSelectedApp(null);
-                }}
-              >
-                Approve for Submission
-              </button>
+              {selectedApp.eligibilityStatus !== 'not_eligible' && (
+                <button
+                  type="button"
+                  className="tab-btn active"
+                  onClick={() => {
+                    handleApprove(selectedApp.id);
+                    setSelectedApp(null);
+                  }}
+                >
+                  Approve for Submission
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -416,26 +494,27 @@ export default function DashboardPage() {
         <div className="architecture-card">
           <h3>
             <Database size={18} aria-hidden="true" />
-            Configured Drizzle Schema
+            Phase 2A Data Foundation
           </h3>
           <ul className="schema-table-list">
             <li className="schema-table-item">
-              <div className="schema-table-name">job_sources</div>
+              <div className="schema-table-name">jobs (Updated)</div>
               <div className="schema-table-desc">
-                Source feeds, base URLs, active status, unique slugs, and freshness metadata.
+                Source identity via non-null source_job_id, non-unique content_hash for similarity,
+                4-state eligibility taxonomy, and lifecycle timestamps.
               </div>
             </li>
             <li className="schema-table-item">
-              <div className="schema-table-name">jobs</div>
+              <div className="schema-table-name">job_sources (Updated)</div>
               <div className="schema-table-desc">
-                Normalized jobs with nullable published_at, open_to_pakistan flags, content hashes,
-                and unique external source IDs.
+                Integrated health telemetry: poll_interval_minutes, last_polled_at, last_success_at,
+                and error_count tracking.
               </div>
             </li>
             <li className="schema-table-item">
               <div className="schema-table-name">applications</div>
               <div className="schema-table-desc">
-                Application tracker with human-in-the-loop review enforcement and stage history.
+                Pipeline enforcing requires_human_review on every tracked prospective application.
               </div>
             </li>
           </ul>
@@ -444,28 +523,22 @@ export default function DashboardPage() {
         <div className="architecture-card">
           <h3>
             <FileCode2 size={18} aria-hidden="true" />
-            Neon PostgreSQL Setup Instructions
+            Deterministic Utilities
           </h3>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            To activate persistence after Phase 1, create a free database in your Neon console and
-            add the connection string to a local environment file:
+            Pure TypeScript utilities in <code>src/lib/normalization/</code>:
           </p>
-          <pre className="code-snippet">
-            {`# In .env.local (ignored by git):
-DATABASE_URL=postgresql://[user]:[password]@[endpoint].neon.tech/[dbname]?sslmode=require
-
-# To push schema to Neon:
-npm run db:push`}
-          </pre>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 8 }}>
-            Builds and static generation succeed even without a configured database.
-          </p>
+          <ul style={{ paddingLeft: 18, fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.6 }}>
+            <li><code>normalizeJobUrl</code>: Preserves requisition IDs while stripping tracking tokens.</li>
+            <li><code>evaluatePakistanEligibility</code>: Conservative 4-state engine with contradiction checks.</li>
+            <li><code>generateJobFingerprint</code>: Fallback source IDs & non-colliding vacancy hashes.</li>
+          </ul>
         </div>
       </section>
 
       {/* Footer */}
       <footer className="footer" role="contentinfo">
-        <div>JobPilot AI — Phase 1: Minimal Verified Foundation</div>
+        <div>JobPilot AI — Phase 2A: Safe Data Foundation</div>
         <div>TypeScript • Next.js App Router • Neon PostgreSQL • Drizzle ORM</div>
       </footer>
     </div>

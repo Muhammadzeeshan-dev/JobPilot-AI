@@ -1,4 +1,4 @@
-# JobPilot AI — Phase 1: Minimal Verified Foundation
+# JobPilot AI — Phase 2A: Safe Data Foundation
 
 JobPilot AI is an intelligent job discovery cockpit, explainable skill matcher, and review-first application command center. It is specifically designed to identify remote opportunities and global roles open to applicants worldwide, including applicants in Pakistan.
 
@@ -8,13 +8,16 @@ JobPilot AI is an intelligent job discovery cockpit, explainable skill matcher, 
 
 1. **Review-First Submissions (Human-in-the-Loop):**
    - Autonomous application submissions are prohibited. Every prospective submission must be explicitly reviewed and approved by the user before any state transition or submission occurs.
-2. **Lean & Storage-Efficient Footprint:**
-   - Single full-stack TypeScript repository utilizing Next.js App Router and Drizzle ORM.
-   - Minimal dependency overhead designed to operate comfortably under constrained disk space (< 20 GB).
-   - Cloud free-tier AI APIs (e.g. Gemini Flash / Groq) instead of heavyweight local LLMs.
-3. **Transparent & Grounded:**
-   - No synthetic or invented publication dates (`published_at` is nullable in schema).
-   - Deduplication via cryptographic content hashing (`content_hash`).
+2. **Conservative Eligibility Classification:**
+   - A generic "remote" label alone never confirms Pakistan eligibility (`unknown` by default).
+   - Strict 4-state taxonomy: `confirmed`, `likely`, `unknown`, `not_eligible`.
+   - Contradictory restrictions (e.g. "Worldwide Remote" in location but "US Citizens only" in description) immediately trigger hard exclusion vetoes with explainable reasons.
+3. **Deterministic Deduplication & Identity:**
+   - Source-specific identity is strictly enforced via non-null `(source_id, source_job_id)` with a deterministic canonical URL hash fallback.
+   - `content_hash` serves as a similarity clustering index across sources without artificially collapsing distinct vacancies at the same employer.
+4. **Lean & Storage-Efficient Footprint:**
+   - Unified full-stack TypeScript (Next.js App Router + Drizzle ORM) consuming minimal local disk space.
+   - Built-in zero-dependency testing using Node.js native test runner (`node --test`).
 
 ---
 
@@ -23,6 +26,7 @@ JobPilot AI is an intelligent job discovery cockpit, explainable skill matcher, 
 - **Framework:** Next.js (App Router) + React 19 + TypeScript
 - **Styling:** Vanilla CSS with custom design tokens, dark glassmorphic interface, and responsive grid
 - **Database & ORM:** PostgreSQL on [Neon Serverless](https://neon.tech) + [Drizzle ORM](https://orm.drizzle.team)
+- **Testing:** Node.js native test runner (`node --test`) with native type stripping
 - **Icons:** Lucide React
 
 ---
@@ -31,9 +35,26 @@ JobPilot AI is an intelligent job discovery cockpit, explainable skill matcher, 
 
 The database schema (`src/lib/db/schema.ts`) specifies three core tables:
 
-1. **`job_sources`**: Registry of remote job boards, APIs, and RSS feeds with active status flags and unique slugs.
-2. **`jobs`**: Normalized job postings with nullable `published_at`, `open_to_pakistan` boolean flags, remote indicators, source-specific unique IDs, and deduplication hashes.
+1. **`job_sources`**: External feeds and job board registry with polling health telemetry (`poll_interval_minutes`, `last_polled_at`, `last_success_at`, `error_count`, `last_error_message`).
+2. **`jobs`**: Normalized job postings with:
+   - Non-null `source_job_id` (compound unique constraint with `source_id`).
+   - Cross-source similarity index on `content_hash`.
+   - Nullable `published_at` (never synthesized).
+   - Lifecycle timestamps: `discovered_at`, `last_seen_at`, `is_active`, optional `closed_at`.
+   - 4-state Pakistan eligibility model (`eligibility_status`, `eligibility_confidence`, `eligibility_reasons`, `eligibility_evidence`).
 3. **`applications`**: Application tracking pipeline enforcing `requires_human_review` before status progression (`saved`, `review_pending`, `applied`, `interviewing`, `offered`, `rejected`).
+
+---
+
+## Pure Normalization Utilities
+
+Located in `src/lib/normalization/`:
+
+- **`normalizeJobUrl(url)`**: Strips marketing and analytics parameters (`utm_*`, `fbclid`, `ref`, etc.) while strictly preserving meaningful ATS job requisition parameters (`gh_jid`, `jobId`, `reqId`, `board`). Validates safe protocols (`http:`, `https:`).
+- **`normalizeCompanyName(company)`**: Lowercases, collapses whitespace, and strips trailing corporate suffixes (`Inc`, `LLC`, `Ltd`, etc.).
+- **`normalizeJobTitle(title)`**: Strips injected remote/location bracket noise (`[Remote]`, `[100% Remote]`, `[Req-123]`) while preserving seniority and specialization.
+- **`generateJobFingerprint(inputs)`**: Computes deterministic non-null `sourceJobId` and cross-source `contentHash`.
+- **`evaluatePakistanEligibility(inputs)`**: Classifies listings into `confirmed`, `likely`, `unknown`, or `not_eligible` with explainable confidence and evidence.
 
 ---
 
@@ -49,41 +70,13 @@ The database schema (`src/lib/db/schema.ts`) specifies three core tables:
 npm install
 ```
 
-### 3. Environment Configuration
-Copy the example environment configuration to a local-only file:
+### 3. Running Automated Tests
+All tests run with local fixtures and zero external network/database dependencies:
 ```bash
-cp .env.example .env.local
+npm test
 ```
-Edit `.env.local` to provide your Neon PostgreSQL database URL:
-```env
-DATABASE_URL=postgresql://[user]:[password]@[endpoint].neon.tech/[dbname]?sslmode=require
-```
-> Note: The application builds and runs in demonstration mode without live database credentials.
 
-### 4. Running Locally
-```bash
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
----
-
-## Neon Database Setup Instructions
-
-1. Log in to [Neon Console](https://console.neon.tech).
-2. Create a new project (e.g. `jobpilot-ai`) on the free tier.
-3. Copy the pooled connection string from the dashboard.
-4. Save the connection string to `.env.local` as `DATABASE_URL`.
-5. Push the schema to your Neon database using Drizzle Kit:
-   ```bash
-   npm run db:push
-   ```
-
----
-
-## Verification Commands
-
-Run these checks to verify code health:
+### 4. Verification Commands
 ```bash
 # Type checking
 npx tsc --noEmit
@@ -95,13 +88,20 @@ npm run lint
 npm run build
 ```
 
+### 5. Running Locally
+```bash
+npm run dev
+```
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
 ---
 
 ## Roadmap
 
 - **Phase 0:** Environment & Repository Audit (Complete)
 - **Phase 1:** Minimal, Verified Foundation (Complete)
-- **Phase 2:** Job Discovery, Ingestion Adapters & Pakistan Remote Filter (Next)
+- **Phase 2A:** Safe Data Foundation & Conservative Eligibility Engine (Complete)
+- **Phase 2B:** External Feed Adapters (RemoteOK, Arbeitnow, Jobicy) & Ingestion Pipeline
 - **Phase 3:** Resume Parsing & Explainable Skill Matching
 - **Phase 4:** Tailored Cover Letters & Human-in-the-Loop Review Staging
 - **Phase 5:** Notifications, Application Deadlines & Analytics
