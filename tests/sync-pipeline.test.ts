@@ -477,3 +477,126 @@ test('Sync Pipeline: Omitted or disabled adapters never evaluate or close existi
   assert.equal(result.closedCount, 0);
   assert.equal(result.insertedCount, 1);
 });
+
+test('Sync Pipeline: Partial database write failure preserves successful writes, skips closure of existing active jobs, and reports incomplete persistence', async () => {
+  resetIngestionLock();
+  const repo = new MockSyncRepository();
+  const sourceId = await repo.ensureSource({
+    name: 'RemoteOK',
+    slug: 'remoteok',
+    baseUrl: 'https://remoteok.com',
+    pollIntervalMinutes: 240,
+  });
+
+  // Pre-seed an active job that has been unobserved for 20 days
+  const existingActiveJob = {
+    id: 150,
+    sourceId,
+    sourceJobId: 'rok-old-unobserved',
+    contentHash: 'hash-unobserved',
+    title: 'Staff Architect',
+    company: 'Legacy Corp',
+    lastSeenAt: new Date('2026-09-30T00:00:00Z'), // 21 days ago
+    discoveredAt: new Date('2026-09-01T00:00:00Z'),
+    isActive: true,
+    url: 'https://remoteok.com/jobs/150',
+    canonicalUrl: 'https://remoteok.com/jobs/150',
+    jobType: 'Full-time',
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 95,
+  };
+  repo.jobs.set(existingActiveJob.id, existingActiveJob);
+
+  // Incoming batch with 3 valid vacancies
+  const job1 = {
+    sourceSlug: 'remoteok',
+    sourceJobId: 'rok-partial-1',
+    title: 'Frontend Engineer',
+    normalizedTitle: 'frontend engineer',
+    company: 'Alpha Co',
+    normalizedCompany: 'alpha co',
+    location: 'Remote',
+    isRemote: true,
+    eligibilityStatus: 'confirmed',
+    eligibilityConfidence: 90,
+    eligibilityReasons: [],
+    eligibilityEvidence: {},
+    jobType: 'Full-time',
+    url: 'https://remoteok.com/jobs/p1',
+    canonicalUrl: 'https://remoteok.com/jobs/p1',
+    description: null,
+    salarySnippet: null,
+    contentHash: 'hash-p1',
+    publishedAt: null,
+    attribution: {
+      sourceName: 'RemoteOK',
+      sourceSlug: 'remoteok',
+      sourceUrl: 'https://remoteok.com',
+      listingUrl: 'https://remoteok.com/jobs/p1',
+      attributionText: 'RemoteOK',
+    },
+  };
+
+  const job2 = {
+    ...job1,
+    sourceJobId: 'rok-partial-2',
+    title: 'Backend Engineer',
+    contentHash: 'hash-p2',
+    url: 'https://remoteok.com/jobs/p2',
+    canonicalUrl: 'https://remoteok.com/jobs/p2',
+  };
+
+  const job3 = {
+    ...job1,
+    sourceJobId: 'rok-partial-3',
+    title: 'DevOps Engineer',
+    contentHash: 'hash-p3',
+    url: 'https://remoteok.com/jobs/p3',
+    canonicalUrl: 'https://remoteok.com/jobs/p3',
+  };
+
+  // Simulate write failure ONLY for job-partial-2 (job 1 and 3 will succeed)
+  repo.simulateFailureOnJobIds = new Set(['rok-partial-2']);
+
+  const adapter = createMockAdapter('remoteok', [job1, job2, job3], true);
+
+  const result = await synchronizeFeeds({
+    repository: repo,
+    customAdapters: [adapter],
+    dryRun: false,
+  });
+
+  // 1. Successful writes ARE persisted into repository
+  assert.equal(result.totalFetched, 3);
+  assert.equal(result.insertedCount, 2);
+  const storedJob1 = Array.from(repo.jobs.values()).find((j) => j.sourceJobId === 'rok-partial-1');
+  const storedJob3 = Array.from(repo.jobs.values()).find((j) => j.sourceJobId === 'rok-partial-3');
+  assert.ok(storedJob1, 'rok-partial-1 should be persisted');
+  assert.ok(storedJob3, 'rok-partial-3 should be persisted');
+
+  // 2. Failed job write is NOT persisted and recorded in diagnostics
+  const storedJob2 = Array.from(repo.jobs.values()).find((j) => j.sourceJobId === 'rok-partial-2');
+  assert.equal(storedJob2, undefined, 'rok-partial-2 should not be persisted');
+  assert.ok(result.diagnostics.some((d) => d.includes('Failed to upsert job [rok-partial-2]')));
+
+  // 3. Lifecycle closure is SKIPPED due to incomplete persistence (unreliable dataset)
+  assert.equal(result.closedCount, 0);
+  assert.equal(repo.jobs.get(150)?.isActive, true, 'Existing active job must NOT be closed');
+  assert.ok(
+    result.diagnostics.some((d) =>
+      d.includes('Lifecycle closure evaluation skipped for "remoteok": Source poll was unsuccessful or database persistence was incomplete')
+    )
+  );
+
+  // 4. Source health in repository clearly reflects incomplete persistence
+  const storedHealth = repo.sources.get('remoteok')?.health;
+  assert.equal(storedHealth?.isSuccess, false);
+  assert.ok(storedHealth?.errorMessage?.includes('1 of 3 job(s) failed database persistence'));
+
+  // 5. Returned SyncStats.sourceHealth accurately distinguishes feed fetch from incomplete persistence
+  const statsHealth = result.sourceHealth.find((h) => h.sourceSlug === 'remoteok');
+  assert.equal(statsHealth?.isSuccess, false);
+  assert.equal(statsHealth?.totalFetched, 3);
+  assert.equal(statsHealth?.validParsed, 3);
+  assert.ok(statsHealth?.errorMessage?.includes('1 of 3 job(s) failed database persistence'));
+});

@@ -10,7 +10,7 @@ import {
   runIngestionBatch,
   isIngestionLocked,
 } from '../ingestion/runner.ts';
-import type { JobFeedAdapter } from '../ingestion/types.ts';
+import type { JobFeedAdapter, SourceHealthOutcome } from '../ingestion/types.ts';
 
 export interface SynchronizeFeedsOptions extends SyncConfig {
   repository: SyncRepository;
@@ -84,13 +84,19 @@ export async function synchronizeFeeds(
     jobsBySource.get(job.sourceSlug)!.push(job);
   }
 
+  // Group health outcomes by slug to track effective status post-persistence
+  const healthBySlug = new Map<string, SourceHealthOutcome>();
+  for (const h of batch.health) {
+    healthBySlug.set(h.sourceSlug, { ...h });
+  }
+
   // 3. Process each approved source
   for (const seed of APPROVED_SOURCE_SEEDS) {
     if (options.adapterSlugs && !options.adapterSlugs.includes(seed.slug)) {
       continue;
     }
 
-    const health = batch.health.find((h) => h.sourceSlug === seed.slug);
+    const health = healthBySlug.get(seed.slug);
     const sourceJobs = jobsBySource.get(seed.slug) ?? [];
 
     let sourceId = 0;
@@ -162,33 +168,34 @@ export async function synchronizeFeeds(
     }
 
     // Determine effective source health accounting for persistence outcome
-    const effectiveHealth = health ? { ...health } : undefined;
-    if (effectiveHealth && !dryRun) {
+    let effectiveHealth = health ? { ...health } : undefined;
+    if (effectiveHealth) {
       if (upsertFailures > 0) {
         effectiveHealth.errorCount += upsertFailures;
-        const writeMsg = `${upsertFailures} job(s) failed database persistence`;
+        const writeMsg = `${upsertFailures} of ${sourceJobs.length} job(s) failed database persistence`;
         effectiveHealth.errorMessage = effectiveHealth.errorMessage
           ? `${effectiveHealth.errorMessage}; ${writeMsg}`
           : writeMsg;
 
-        if (upsertFailures === sourceJobs.length && sourceJobs.length > 0) {
-          // If all jobs failed to persist, source synchronization cannot be treated as successful
-          effectiveHealth.isSuccess = false;
-        }
+        // If any write failures occurred, persistence was incomplete and cannot be considered successful
+        effectiveHealth.isSuccess = false;
       }
+      healthBySlug.set(seed.slug, effectiveHealth);
 
-      try {
-        await repo.updateSourceHealth(effectiveHealth);
-      } catch (healthErr) {
-        diagnostics.push(`Failed to update health telemetry for "${seed.slug}": ${String(healthErr)}`);
+      if (!dryRun) {
+        try {
+          await repo.updateSourceHealth(effectiveHealth);
+        } catch (healthErr) {
+          diagnostics.push(`Failed to update health telemetry for "${seed.slug}": ${String(healthErr)}`);
+        }
       }
     }
 
     // 5. Lifecycle Grace Evaluation for unobserved jobs
-    // Safety check: NEVER evaluate closure if source poll or database write was unsuccessful!
-    if (!effectiveHealth || !effectiveHealth.isSuccess) {
+    // Safety check: NEVER evaluate closure if source poll or database persistence was incomplete/unsuccessful!
+    if (!effectiveHealth || !effectiveHealth.isSuccess || upsertFailures > 0) {
       diagnostics.push(
-        `Lifecycle closure evaluation skipped for "${seed.slug}": Source poll or database persistence was unsuccessful.`
+        `Lifecycle closure evaluation skipped for "${seed.slug}": Source poll was unsuccessful or database persistence was incomplete (${upsertFailures} write failure(s)); observed dataset is unreliable.`
       );
       continue;
     }
@@ -255,7 +262,7 @@ export async function synchronizeFeeds(
     closedCount,
     inGraceCount,
     duplicateDroppedCount: batch.duplicateWithinSourceCount,
-    sourceHealth: batch.health,
+    sourceHealth: Array.from(healthBySlug.values()),
     crossSourceClusters: batch.crossSourceClusters,
     actionPlan,
     diagnostics,

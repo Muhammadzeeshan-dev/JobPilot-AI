@@ -25,6 +25,7 @@ export class MockSyncRepository implements SyncRepository {
   public updateCalls = 0;
   public closeCalls = 0;
   public simulateFailureOnSlug?: string;
+  public simulateFailureOnJobIds?: Set<string>;
 
   async ensureSource(seed: SeedSource): Promise<number> {
     const existing = this.sources.get(seed.slug);
@@ -71,8 +72,11 @@ export class MockSyncRepository implements SyncRepository {
     job: IngestedJob,
     sourceId: number
   ): Promise<{ action: 'inserted' | 'updated' | 'unchanged'; jobId: number }> {
-    if (this.simulateFailureOnSlug === job.sourceSlug) {
-      throw new Error(`Simulated database write failure for source: ${job.sourceSlug}`);
+    if (
+      this.simulateFailureOnSlug === job.sourceSlug ||
+      (this.simulateFailureOnJobIds && this.simulateFailureOnJobIds.has(job.sourceJobId))
+    ) {
+      throw new Error(`Simulated database write failure for job: ${job.sourceJobId}`);
     }
 
     const existing = await this.findJobBySourceKey(sourceId, job.sourceJobId);
