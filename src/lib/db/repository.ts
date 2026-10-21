@@ -111,7 +111,6 @@ export class DrizzleSyncRepository implements SyncRepository {
         isActive: jobs.isActive,
         salarySnippet: jobs.salarySnippet,
         publishedAt: jobs.publishedAt,
-        description: jobs.description,
       })
       .from(jobs)
       .where(and(eq(jobs.sourceId, sourceId), eq(jobs.isActive, true)));
@@ -122,9 +121,6 @@ export class DrizzleSyncRepository implements SyncRepository {
     sourceId: number
   ): Promise<{ action: 'inserted' | 'updated' | 'unchanged'; jobId: number }> {
     const db = getDb();
-
-    // Check if the record already exists before upserting to determine action
-    const existing = await this.findJobBySourceKey(sourceId, job.sourceJobId);
 
     const result = await db
       .insert(jobs)
@@ -168,9 +164,12 @@ export class DrizzleSyncRepository implements SyncRepository {
           updatedAt: sql`now()`,
         },
       })
-      .returning({ id: jobs.id });
+      .returning({
+        id: jobs.id,
+        isInserted: sql<boolean>`(xmax = 0)`,
+      });
 
-    const action = existing ? 'updated' : 'inserted';
+    const action = result[0].isInserted ? 'inserted' : 'updated';
     return { action, jobId: result[0].id };
   }
 

@@ -1,546 +1,221 @@
-'use client';
-
-import React, { useState } from 'react';
+import React from 'react';
+import Link from 'next/link';
 import {
   Briefcase,
-  CheckCircle2,
-  Clock,
+  Layers,
+  Database,
+  FileCode2,
   ShieldCheck,
   AlertTriangle,
-  Database,
-  Globe,
-  Layers,
-  FileCode2,
-  HelpCircle,
-  XCircle,
+  Search,
 } from 'lucide-react';
-import type { EligibilityStatus } from '@/lib/normalization/eligibility';
+import { getDashboardStats, getDashboardJobs } from '@/lib/db/jobs-query';
+import { DashboardHeader } from '@/components/dashboard-header';
+import { DashboardStats } from '@/components/dashboard-stats';
+import { DashboardFilters } from '@/components/dashboard-filters';
+import { JobCard } from '@/components/job-card';
+import { Pagination } from '@/components/pagination';
 
-interface MockApplication {
-  id: number;
-  company: string;
-  role: string;
-  source: string;
-  location: string;
-  eligibilityStatus: EligibilityStatus;
-  eligibilityConfidence: number;
-  eligibilityReasons: string[];
-  isRemote: boolean;
-  status: 'review_pending' | 'saved' | 'applied' | 'interviewing';
-  requiresHumanReview: boolean;
-  deadline: string;
-  publishedAt: string | null;
-  notes: string;
+interface PageProps {
+  searchParams: Promise<{
+    q?: string;
+    source?: string;
+    remote?: string;
+    eligibility?: string;
+    sort?: string;
+    page?: string;
+  }>;
 }
 
-const PLACEHOLDER_APPLICATIONS: MockApplication[] = [
-  {
-    id: 101,
-    company: 'GitLab',
-    role: 'Senior Full-Stack Engineer (TypeScript/Go)',
-    source: 'RemoteOK',
-    location: 'Worldwide Remote',
-    eligibilityStatus: 'likely',
-    eligibilityConfidence: 70,
-    eligibilityReasons: [
-      'Advertised as global/worldwide remote without geographic gating.',
-      'Mentions international B2B contractor and Deel/Oyster infrastructure.',
-      'Timezone flexible / async-first team.',
-    ],
-    isRemote: true,
-    status: 'review_pending',
-    requiresHumanReview: true,
-    deadline: 'Nov 15, 2026',
-    publishedAt: 'Oct 19, 2026',
-    notes: 'Resume skill match score: 94%. Tailored cover letter draft ready for human approval.',
-  },
-  {
-    id: 102,
-    company: 'Automattic',
-    role: 'Frontend Engineer (React & Next.js)',
-    source: 'We Work Remotely',
-    location: 'Remote (Pakistan / South Asia)',
-    eligibilityStatus: 'confirmed',
-    eligibilityConfidence: 90,
-    eligibilityReasons: [
-      'Explicitly specifies Pakistan as an eligible hiring location.',
-      'Universal global hiring supported.',
-    ],
-    isRemote: true,
-    status: 'review_pending',
-    requiresHumanReview: true,
-    deadline: 'Nov 08, 2026',
-    publishedAt: 'Oct 20, 2026',
-    notes: 'Explicitly verified open to Pakistan. Pending candidate review of custom answers.',
-  },
-  {
-    id: 103,
-    company: 'Generic Corp',
-    role: 'Software Engineer - Cloud Systems',
-    source: 'Arbeitnow',
-    location: 'Remote',
-    eligibilityStatus: 'unknown',
-    eligibilityConfidence: 25,
-    eligibilityReasons: [
-      'Posting uses a generic "remote" label without specifying geographic boundaries, eligible countries, or tax restrictions.',
-    ],
-    isRemote: true,
-    status: 'applied',
-    requiresHumanReview: false,
-    deadline: 'Nov 30, 2026',
-    publishedAt: null, // Nullable published date demonstration
-    notes: 'Submitted via official careers portal.',
-  },
-  {
-    id: 104,
-    company: 'Stripe',
-    role: 'Backend Systems Engineer',
-    source: 'Adzuna API',
-    location: 'Remote - US Only',
-    eligibilityStatus: 'not_eligible',
-    eligibilityConfidence: 95,
-    eligibilityReasons: [
-      'Restricted exclusively to US citizens, residents, or US-based personnel.',
-      'Requires pre-existing US work authorization without employer sponsorship.',
-    ],
-    isRemote: true,
-    status: 'saved',
-    requiresHumanReview: true,
-    deadline: 'Dec 01, 2026',
-    publishedAt: 'Oct 18, 2026',
-    notes: 'Ineligible: Disqualified due to US-only citizenship/work authorization restriction.',
-  },
-];
+export const dynamic = 'force-dynamic';
 
-export default function DashboardPage() {
-  const [filter, setFilter] = useState<string>('all');
-  const [selectedApp, setSelectedApp] = useState<MockApplication | null>(null);
-  const [approvedIds, setApprovedIds] = useState<number[]>([]);
+export default async function HomePage({ searchParams }: PageProps) {
+  const params = await searchParams;
 
-  const filteredApps = PLACEHOLDER_APPLICATIONS.filter((app) => {
-    if (filter === 'all') return true;
-    if (filter === 'review_pending') return app.status === 'review_pending';
-    if (filter === 'saved') return app.status === 'saved';
-    if (filter === 'applied') return app.status === 'applied';
-    if (filter === 'confirmed') return app.eligibilityStatus === 'confirmed';
-    if (filter === 'likely') return app.eligibilityStatus === 'likely';
-    if (filter === 'unknown') return app.eligibilityStatus === 'unknown';
-    if (filter === 'not_eligible') return app.eligibilityStatus === 'not_eligible';
-    return true;
-  });
-
-  const handleApprove = (id: number) => {
-    if (!approvedIds.includes(id)) {
-      setApprovedIds([...approvedIds, id]);
-    }
-  };
-
-  const renderEligibilityBadge = (status: EligibilityStatus, confidence: number) => {
-    switch (status) {
-      case 'confirmed':
-        return (
-          <span className="tag-badge pakistan-verified" title={`Confidence: ${confidence}%`}>
-            <CheckCircle2 size={12} aria-hidden="true" /> Confirmed (PK) {confidence}%
-          </span>
-        );
-      case 'likely':
-        return (
-          <span className="tag-badge remote-global" title={`Confidence: ${confidence}%`}>
-            <Globe size={12} aria-hidden="true" /> Likely Global {confidence}%
-          </span>
-        );
-      case 'unknown':
-        return (
-          <span
-            className="tag-badge"
-            style={{
-              background: 'rgba(245, 158, 11, 0.15)',
-              color: '#fbbf24',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-            }}
-            title={`Confidence: ${confidence}%`}
-          >
-            <HelpCircle size={12} aria-hidden="true" /> Unknown {confidence}%
-          </span>
-        );
-      case 'not_eligible':
-        return (
-          <span
-            className="tag-badge"
-            style={{
-              background: 'rgba(244, 63, 94, 0.15)',
-              color: '#fda4af',
-              border: '1px solid rgba(244, 63, 94, 0.3)',
-            }}
-            title={`Confidence: ${confidence}%`}
-          >
-            <XCircle size={12} aria-hidden="true" /> Ineligible
-          </span>
-        );
-    }
-  };
+  // Query database concurrently on the server
+  const [stats, jobsResult] = await Promise.all([
+    getDashboardStats(),
+    getDashboardJobs({
+      q: params.q,
+      source: params.source,
+      remote: params.remote,
+      eligibility: params.eligibility,
+      sort: params.sort,
+      page: params.page ? parseInt(params.page, 10) : 1,
+      pageSize: 20,
+    }),
+  ]);
 
   return (
-    <div className="layout-wrapper">
-      {/* Top Header */}
-      <header className="header" role="banner">
-        <div className="brand-section">
-          <div className="logo-icon" aria-hidden="true">
-            JP
-          </div>
-          <div>
-            <h1 className="brand-title">JobPilot AI</h1>
-            <p className="brand-tagline">
-              Phase 2A Data Foundation • Conservative Eligibility & Deduplication
-            </p>
-          </div>
-        </div>
+    <main className="layout-wrapper">
+      {/* 1. Header with Neon DB status and Source Telemetry */}
+      <DashboardHeader
+        sourcesHealth={stats.sourcesHealth}
+        totalActiveJobs={stats.totalActiveJobs}
+      />
 
-        <div className="status-badge-group">
-          <div className="pill-badge neutral">
-            <span className="pulsing-dot" aria-hidden="true" />
-            <span>Node v24 • Phase 2A Safe Baseline</span>
-          </div>
-          <div className="pill-badge warning-indicator">
-            <Database size={13} aria-hidden="true" />
-            <span>PostgreSQL: Schema Updated (Awaiting Neon Connection)</span>
-          </div>
+      {/* 2. Phase 2D Live Database Notice Banner */}
+      <section className="notice-banner" role="status" aria-label="Live Synchronization Banner">
+        <div className="notice-banner-icon" aria-hidden="true">
+          <ShieldCheck size={22} />
         </div>
-      </header>
-
-      {/* Prominent Demo Notice */}
-      <section className="notice-banner" aria-label="Phase 2A Notice">
-        <AlertTriangle className="notice-banner-icon" size={22} aria-hidden="true" />
         <div className="notice-banner-text">
-          <h4>Phase 2A Data Foundation Ready</h4>
+          <h4>Live Neon PostgreSQL Ingestion Active</h4>
           <p>
-            You are viewing the Phase 2A verified data model and conservative Pakistan eligibility
-            framework. Postings below showcase the 4-state eligibility taxonomy (
-            <strong>Confirmed</strong>, <strong>Likely</strong>, <strong>Unknown</strong>,{' '}
-            <strong>Ineligible</strong>). A generic &quot;remote&quot; label returns unknown; explicit proof is
-            required for confirmation.
+            You are browsing <strong>{stats.totalActiveJobs.toLocaleString()} real active vacancies</strong>{' '}
+            persisted into Neon PostgreSQL across RemoteOK, Arbeitnow, and Jobicy. All records are
+            strictly read-only and deduplicated via source-level unique constraints. Publication times are
+            honestly reported without fabrication.
           </p>
         </div>
       </section>
 
-      {/* Metric Cards */}
-      <section className="stat-grid" aria-label="Key Metrics">
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Confirmed Pakistan</span>
-            <CheckCircle2 size={18} color="var(--accent-emerald)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">
-            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'confirmed').length}
-          </div>
-          <div className="stat-subtext">Explicit Pakistan mention / verified EOR</div>
-        </div>
+      {/* 3. Aggregate Metric Cards */}
+      <DashboardStats stats={stats} />
 
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Likely Global Remote</span>
-            <Globe size={18} color="var(--accent-cyan)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">
-            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'likely').length}
-          </div>
-          <div className="stat-subtext">Worldwide / async / contractor signals</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Eligibility Unknown</span>
-            <HelpCircle size={18} color="var(--accent-amber)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">
-            {PLACEHOLDER_APPLICATIONS.filter((a) => a.eligibilityStatus === 'unknown').length}
-          </div>
-          <div className="stat-subtext">Generic remote label without geo boundaries</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-label">Review-First Queue</span>
-            <ShieldCheck size={18} color="var(--accent-violet)" aria-hidden="true" />
-          </div>
-          <div className="stat-value">
-            {PLACEHOLDER_APPLICATIONS.filter((a) => a.status === 'review_pending').length}
-          </div>
-          <div className="stat-subtext">Awaiting human sign-off before submission</div>
-        </div>
-      </section>
-
-      {/* Application Tracking Pipeline */}
-      <main className="card-section" role="region" aria-label="Application Tracker">
+      {/* 4. Live Discovery Controls & Job Listings */}
+      <section className="card-section" aria-label="Job Discovery Cockpit">
         <div className="section-header">
           <div className="section-title-group">
-            <h2>Review-First Application Pipeline</h2>
+            <h2>Live Vacancy Feed</h2>
             <p>
-              Autonomous submissions are prohibited. Every prospective submission requires explicit
-              human review and approval.
+              Search, filter, and discover verified remote opportunities directly from the live repository.
             </p>
           </div>
 
-          <nav className="filter-tabs" aria-label="Filter Applications">
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'all' ? 'active' : ''}`}
-              onClick={() => setFilter('all')}
-            >
-              All (4)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'confirmed' ? 'active' : ''}`}
-              onClick={() => setFilter('confirmed')}
-            >
-              Confirmed PK (1)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'likely' ? 'active' : ''}`}
-              onClick={() => setFilter('likely')}
-            >
-              Likely Global (1)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'unknown' ? 'active' : ''}`}
-              onClick={() => setFilter('unknown')}
-            >
-              Unknown (1)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'not_eligible' ? 'active' : ''}`}
-              onClick={() => setFilter('not_eligible')}
-            >
-              Ineligible (1)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${filter === 'review_pending' ? 'active' : ''}`}
-              onClick={() => setFilter('review_pending')}
-            >
-              Review Pending (2)
-            </button>
-          </nav>
-        </div>
-
-        <div className="table-responsive">
-          <table className="custom-table" aria-label="Applications list">
-            <thead>
-              <tr>
-                <th scope="col">Role & Company</th>
-                <th scope="col">Source Feed</th>
-                <th scope="col">Pakistan Eligibility</th>
-                <th scope="col">Published / Deadline</th>
-                <th scope="col">Human Approval Gate</th>
-                <th scope="col">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredApps.map((app) => {
-                const isApproved = approvedIds.includes(app.id);
-                return (
-                  <tr key={app.id}>
-                    <td>
-                      <span className="role-title">{app.role}</span>
-                      <span className="company-name">{app.company}</span>
-                    </td>
-                    <td>
-                      <span className="tag-badge remote-global">{app.source}</span>
-                    </td>
-                    <td>{renderEligibilityBadge(app.eligibilityStatus, app.eligibilityConfidence)}</td>
-                    <td>
-                      <div style={{ fontSize: '0.82rem' }}>
-                        <div>
-                          <strong>Deadline:</strong> {app.deadline}
-                        </div>
-                        <div style={{ color: 'var(--text-muted)' }}>
-                          <strong>Published:</strong> {app.publishedAt ?? 'Not specified (nullable)'}
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      {isApproved ? (
-                        <span className="status-pill applied">
-                          <CheckCircle2 size={12} style={{ marginRight: 4 }} aria-hidden="true" />
-                          Human Approved
-                        </span>
-                      ) : app.status === 'review_pending' ? (
-                        <span className="status-pill review-required">
-                          <Clock size={12} style={{ marginRight: 4 }} aria-hidden="true" />
-                          Awaiting Approval
-                        </span>
-                      ) : app.status === 'applied' ? (
-                        <span className="status-pill applied">Submitted</span>
-                      ) : (
-                        <span className="status-pill saved">Saved Draft</span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="action-btn"
-                        onClick={() => setSelectedApp(app)}
-                        aria-label={`Inspect ${app.role} at ${app.company}`}
-                      >
-                        Inspect
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </main>
-
-      {/* Review Modal / Drawer for Review-First Approval */}
-      {selectedApp && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(8px)',
-            zIndex: 100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 20,
-          }}
-        >
-          <div
-            style={{
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-highlight)',
-              borderRadius: 'var(--radius-lg)',
-              maxWidth: 600,
-              width: '100%',
-              padding: 28,
-              boxShadow: 'var(--shadow-glow)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-              <div>
-                <span className="tag-badge remote-global" style={{ marginBottom: 8 }}>
-                  Review-First Staging Gate
-                </span>
-                <h3 id="modal-title" style={{ fontSize: '1.25rem', fontWeight: 700 }}>
-                  {selectedApp.role}
-                </h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                  {selectedApp.company} • Discovered via {selectedApp.source}
-                </p>
-              </div>
-            </div>
-
-            <div
-              style={{
-                background: 'rgba(0, 0, 0, 0.3)',
-                padding: 16,
-                borderRadius: 'var(--radius-sm)',
-                marginBottom: 16,
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <h4 style={{ fontSize: '0.86rem', color: 'var(--accent-cyan)', marginBottom: 8 }}>
-                Eligibility Analysis & Evidence (Confidence: {selectedApp.eligibilityConfidence}%)
-              </h4>
-              <ul style={{ paddingLeft: 18, fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.6 }}>
-                {selectedApp.eligibilityReasons.map((reason, idx) => (
-                  <li key={idx}>{reason}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 24 }}>
-              <strong>Verification Policy:</strong> In JobPilot AI, no application will ever be
-              automatically transmitted without your explicit review and sign-off.
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <button
-                type="button"
-                className="action-btn"
-                onClick={() => setSelectedApp(null)}
-              >
-                Close
-              </button>
-              {selectedApp.eligibilityStatus !== 'not_eligible' && (
-                <button
-                  type="button"
-                  className="tab-btn active"
-                  onClick={() => {
-                    handleApprove(selectedApp.id);
-                    setSelectedApp(null);
-                  }}
-                >
-                  Approve for Submission
-                </button>
-              )}
-            </div>
+          <div className="pill-badge neutral">
+            <span>
+              Showing {jobsResult.jobs.length} of {jobsResult.totalCount.toLocaleString()} matches
+            </span>
           </div>
         </div>
-      )}
 
-      {/* Database Schema & Architecture Information */}
-      <section className="architecture-grid" aria-label="System Architecture & Schema">
-        <div className="architecture-card">
-          <h3>
-            <Database size={18} aria-hidden="true" />
-            Phase 2A Data Foundation
-          </h3>
-          <ul className="schema-table-list">
-            <li className="schema-table-item">
-              <div className="schema-table-name">jobs (Updated)</div>
-              <div className="schema-table-desc">
-                Source identity via non-null source_job_id, non-unique content_hash for similarity,
-                4-state eligibility taxonomy, and lifecycle timestamps.
-              </div>
-            </li>
-            <li className="schema-table-item">
-              <div className="schema-table-name">job_sources (Updated)</div>
-              <div className="schema-table-desc">
-                Integrated health telemetry: poll_interval_minutes, last_polled_at, last_success_at,
-                and error_count tracking.
-              </div>
-            </li>
-            <li className="schema-table-item">
-              <div className="schema-table-name">applications</div>
-              <div className="schema-table-desc">
-                Pipeline enforcing requires_human_review on every tracked prospective application.
-              </div>
-            </li>
-          </ul>
+        {/* Discovery Filters Bar */}
+        <DashboardFilters
+          sources={stats.bySource.map((s) => ({ name: s.name, slug: s.slug }))}
+        />
+
+        {/* Database Query Error Warning if applicable */}
+        {jobsResult.error && (
+          <div
+            style={{
+              padding: '16px 20px',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(244, 63, 94, 0.1)',
+              border: '1px solid rgba(244, 63, 94, 0.3)',
+              color: '#fda4af',
+              marginBottom: '20px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            <AlertTriangle size={18} />
+            <span>{jobsResult.error}</span>
+          </div>
+        )}
+
+        {/* Job Listings or Empty State */}
+        {jobsResult.jobs.length === 0 ? (
+          <div className="empty-state">
+            <Search className="empty-state-icon" />
+            <h3>No matching vacancies found</h3>
+            <p>
+              We couldn&apos;t find any active jobs matching your search and filter criteria. Try adjusting your
+              keywords or resetting your filters.
+            </p>
+            <Link href="/" className="clear-filters-btn">
+              Reset All Filters
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="jobs-list">
+              {jobsResult.jobs.map((job) => (
+                <JobCard key={job.id} job={job} />
+              ))}
+            </div>
+
+            {/* Pagination Controls */}
+            <Pagination
+              page={jobsResult.page}
+              totalPages={jobsResult.totalPages}
+              totalCount={jobsResult.totalCount}
+              pageSize={jobsResult.pageSize}
+            />
+          </>
+        )}
+      </section>
+
+      {/* 5. Architectural & Persistence Safeguards Overview */}
+      <section className="card-section" aria-label="System Guarantees">
+        <div className="section-header">
+          <div className="section-title-group">
+            <h2>Engine Architecture & Data Guarantees</h2>
+            <p>Production safeguards governing the JobPilot AI ingestion and persistence layer.</p>
+          </div>
         </div>
 
-        <div className="architecture-card">
-          <h3>
-            <FileCode2 size={18} aria-hidden="true" />
-            Deterministic Utilities
-          </h3>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Pure TypeScript utilities in <code>src/lib/normalization/</code>:
-          </p>
-          <ul style={{ paddingLeft: 18, fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.6 }}>
-            <li><code>normalizeJobUrl</code>: Preserves requisition IDs while stripping tracking tokens.</li>
-            <li><code>evaluatePakistanEligibility</code>: Conservative 4-state engine with contradiction checks.</li>
-            <li><code>generateJobFingerprint</code>: Fallback source IDs & non-colliding vacancy hashes.</li>
-          </ul>
+        <div className="architecture-grid">
+          <div className="architecture-card">
+            <h3>
+              <Database size={16} /> PostgreSQL Persistence
+            </h3>
+            <ul className="schema-table-list">
+              <li className="schema-table-item">
+                <div className="schema-table-name">job_sources</div>
+                <div className="schema-table-desc">
+                  Registry of approved feeds with polling telemetry, health tracking, and error logs.
+                </div>
+              </li>
+              <li className="schema-table-item">
+                <div className="schema-table-name">jobs</div>
+                <div className="schema-table-desc">
+                  Normalized vacancies with deterministic (sourceId, sourceJobId) index, COALESCE protection, and 14-day grace lifecycle.
+                </div>
+              </li>
+              <li className="schema-table-item">
+                <div className="schema-table-name">applications</div>
+                <div className="schema-table-desc">
+                  Candidate application pipeline enforcing human review before any dispatch.
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div className="architecture-card">
+            <h3>
+              <ShieldCheck size={16} /> Eligibility & Freshness Integrity
+            </h3>
+            <ul className="schema-table-list">
+              <li className="schema-table-item">
+                <div className="schema-table-name">Zero Date Fabrication</div>
+                <div className="schema-table-desc">
+                  Published dates are strictly preserved from provider feeds. If absent, &quot;Publication time unavailable&quot; is transparently displayed.
+                </div>
+              </li>
+              <li className="schema-table-item">
+                <div className="schema-table-name">Conservative Eligibility Model</div>
+                <div className="schema-table-desc">
+                  4-state taxonomy (confirmed, likely, unknown, not_eligible) prevents applying to US-only or geogated roles.
+                </div>
+              </li>
+              <li className="schema-table-item">
+                <div className="schema-table-name">Read-Only Safety</div>
+                <div className="schema-table-desc">
+                  Dashboard operations execute strictly parameterized SELECT queries with zero mutations.
+                </div>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="footer" role="contentinfo">
-        <div>JobPilot AI — Phase 2A: Safe Data Foundation</div>
-        <div>TypeScript • Next.js App Router • Neon PostgreSQL • Drizzle ORM</div>
+      {/* 6. Footer */}
+      <footer className="footer">
+        <div>JobPilot AI — Phase 2D Live Database Cockpit</div>
+        <div>Connected: Neon Serverless PostgreSQL (Ohio us-east-2)</div>
       </footer>
-    </div>
+    </main>
   );
 }

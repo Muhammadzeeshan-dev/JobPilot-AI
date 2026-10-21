@@ -3,6 +3,7 @@ import type {
   SyncStats,
   SyncRepository,
   JobSyncActionPlan,
+  ExistingJobSummary,
 } from './types.ts';
 import { APPROVED_SOURCE_SEEDS } from './seeds.ts';
 import { evaluateMissingJobLifecycle } from './lifecycle.ts';
@@ -126,9 +127,10 @@ export async function synchronizeFeeds(
     for (const job of sourceJobs) {
       observedJobIds.add(job.sourceJobId);
 
-      const existing = await repo.findJobBySourceKey(sourceId, job.sourceJobId);
-
       if (dryRun) {
+        const existing =
+          sourceId === 0 ? null : await repo.findJobBySourceKey(sourceId, job.sourceJobId);
+
         if (!existing) {
           insertedCount++;
           actionPlan.push({
@@ -200,7 +202,17 @@ export async function synchronizeFeeds(
       continue;
     }
 
-    const activeStoredJobs = await repo.findActiveJobsBySource(sourceId);
+    let activeStoredJobs: ExistingJobSummary[] = [];
+    try {
+      activeStoredJobs = await repo.findActiveJobsBySource(sourceId);
+    } catch (activeJobsErr) {
+      diagnostics.push(
+        `Lifecycle closure evaluation skipped for "${seed.slug}": Failed to retrieve active jobs from repository: ${
+          activeJobsErr instanceof Error ? activeJobsErr.message : String(activeJobsErr)
+        }`
+      );
+      continue;
+    }
     const jobsToClose: number[] = [];
 
     for (const storedJob of activeStoredJobs) {

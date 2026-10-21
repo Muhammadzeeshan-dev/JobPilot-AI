@@ -600,3 +600,59 @@ test('Sync Pipeline: Partial database write failure preserves successful writes,
   assert.equal(statsHealth?.validParsed, 3);
   assert.ok(statsHealth?.errorMessage?.includes('1 of 3 job(s) failed database persistence'));
 });
+
+test('Sync Pipeline: Query failure in findActiveJobsBySource logs diagnostics, does not crash, and preserves existing jobs', async () => {
+  const repo = new MockSyncRepository();
+
+  const sourceJob = {
+    sourceSlug: 'remoteok',
+    sourceJobId: 'rok-test-1',
+    title: 'Full Stack Engineer',
+    normalizedTitle: 'full stack engineer',
+    company: 'Dev Co',
+    normalizedCompany: 'dev co',
+    location: 'Remote',
+    isRemote: true,
+    eligibilityStatus: 'confirmed' as const,
+    eligibilityConfidence: 90,
+    eligibilityReasons: [],
+    eligibilityEvidence: {},
+    jobType: 'Full-time',
+    url: 'https://remoteok.com/jobs/1',
+    canonicalUrl: 'https://remoteok.com/jobs/1',
+    description: null,
+    salarySnippet: null,
+    contentHash: 'hash-test-1',
+    publishedAt: null,
+    attribution: {
+      sourceName: 'RemoteOK',
+      sourceSlug: 'remoteok',
+      sourceUrl: 'https://remoteok.com',
+      listingUrl: 'https://remoteok.com/jobs/1',
+      attributionText: 'RemoteOK',
+    },
+  };
+
+  const adapter = createMockAdapter('remoteok', [sourceJob]);
+
+  // Simulate query failure when retrieving active jobs
+  repo.simulateFindActiveJobsFailure = true;
+
+  const result = await synchronizeFeeds({
+    repository: repo,
+    customAdapters: [adapter],
+    adapterSlugs: ['remoteok'],
+    dryRun: false,
+  });
+
+  // Verify upsert succeeded despite lifecycle query error
+  assert.equal(result.insertedCount, 1);
+  assert.equal(result.closedCount, 0);
+
+  // Diagnostic log should explain that lifecycle evaluation was skipped
+  assert.ok(
+    result.diagnostics.some((d) =>
+      d.includes('Failed to retrieve active jobs from repository: Simulated database query failure in findActiveJobsBySource')
+    )
+  );
+});

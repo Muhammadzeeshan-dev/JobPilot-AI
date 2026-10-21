@@ -26,6 +26,7 @@ export class MockSyncRepository implements SyncRepository {
   public closeCalls = 0;
   public simulateFailureOnSlug?: string;
   public simulateFailureOnJobIds?: Set<string>;
+  public simulateFindActiveJobsFailure = false;
 
   async ensureSource(seed: SeedSource): Promise<number> {
     const existing = this.sources.get(seed.slug);
@@ -59,6 +60,9 @@ export class MockSyncRepository implements SyncRepository {
   }
 
   async findActiveJobsBySource(sourceId: number): Promise<ExistingJobSummary[]> {
+    if (this.simulateFindActiveJobsFailure) {
+      throw new Error('Simulated database query failure in findActiveJobsBySource');
+    }
     const results: ExistingJobSummary[] = [];
     for (const job of this.jobs.values()) {
       if (job.sourceId === sourceId && job.isActive) {

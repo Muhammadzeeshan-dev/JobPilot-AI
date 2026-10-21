@@ -10,7 +10,9 @@
     "lint": "eslint .",
     "test": "node --experimental-strip-types --test tests/**/*.test.ts",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "sync:dry": "node --env-file=.env.local --experimental-strip-types scripts/sync.ts --dry-run",
+    "sync:live": "node --env-file=.env.local --experimental-strip-types scripts/sync.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

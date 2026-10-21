@@ -49,7 +49,10 @@ test('Drizzle SQL: jobs upsert query generates valid PostgreSQL ON CONFLICT stat
         updatedAt: sql`now()`,
       },
     })
-    .returning({ id: schema.jobs.id });
+    .returning({
+      id: schema.jobs.id,
+      isInserted: sql<boolean>`(xmax = 0)`,
+    });
 
   const sqlObj = query.toSQL();
 
