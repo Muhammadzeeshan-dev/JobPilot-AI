@@ -6,96 +6,17 @@ import type {
   CoverLetterGenerator,
 } from './types.ts';
 import { defaultCoverLetterGenerator } from './cover-letter.ts';
+import {
+  extractSkillsFromText,
+  SKILL_CLUSTERS,
+  CANONICAL_SKILLS,
+  normalizeToCanonicalSkill,
+} from '../matching/keywords.ts';
 
-const RECOGNIZED_TECH_KEYWORDS = [
-  'React',
-  'Next.js',
-  'TypeScript',
-  'JavaScript',
-  'Node.js',
-  'Express',
-  'Nest.js',
-  'Python',
-  'Django',
-  'FastAPI',
-  'PostgreSQL',
-  'MySQL',
-  'MongoDB',
-  'Redis',
-  'SQL',
-  'GraphQL',
-  'REST',
-  'Docker',
-  'Kubernetes',
-  'AWS',
-  'GCP',
-  'Azure',
-  'Git',
-  'CI/CD',
-  'Tailwind',
-  'CSS',
-  'HTML',
-  'Redux',
-  'Vue',
-  'Angular',
-  'Java',
-  'Spring Boot',
-  'C++',
-  'C#',
-  '.NET',
-  'Go',
-  'Golang',
-  'Rust',
-  'PHP',
-  'Laravel',
-  'Linux',
-  'Jest',
-  'Playwright',
-];
-
-// Related skill clusters to identify partial matches
-const SKILL_CLUSTERS: Record<string, string[]> = {
-  sql: ['postgresql', 'mysql', 'sqlite', 'sql'],
-  node: ['node.js', 'express', 'nest.js', 'javascript', 'typescript'],
-  frontend: ['react', 'next.js', 'vue', 'angular', 'javascript', 'typescript', 'html', 'css'],
-  backend: ['node.js', 'python', 'go', 'golang', 'rust', 'java', 'c#', 'php'],
-  cloud: ['aws', 'gcp', 'azure', 'docker', 'kubernetes'],
-};
-
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Scans text for presence of technical skills using bounded word boundaries.
- */
-function extractJobSkills(text: string): string[] {
-  if (!text) return [];
-  const mentioned: string[] = [];
-
-  for (const kw of RECOGNIZED_TECH_KEYWORDS) {
-    let pattern: RegExp;
-    if (kw === 'C++') {
-      pattern = /(?:^|\s)c\+\+(?:[\s,.;:!?]|$)/i;
-    } else if (kw === 'CI/CD') {
-      pattern = /\bci\s*\/\s*cd\b/i;
-    } else if (kw === 'REST') {
-      pattern = /\brest(?:ful)?(?:\s+api)?\b/i;
-    } else if (kw === 'C#') {
-      pattern = /(?:^|\s)c#(?:[\s,.;:!?]|$)/i;
-    } else if (kw === '.NET') {
-      pattern = /(?:^|\s)\.net(?:[\s,.;:!?]|$)/i;
-    } else {
-      pattern = new RegExp(`\\b${escapeRegex(kw)}\\b`, 'i');
-    }
-
-    if (pattern.test(text)) {
-      mentioned.push(kw);
-    }
-  }
-
-  return mentioned;
-}
+// Backward compatibility exports
+export const extractJobSkills = extractSkillsFromText;
+export const RECOGNIZED_TECH_KEYWORDS = CANONICAL_SKILLS;
+export { SKILL_CLUSTERS };
 
 /**
  * Deterministic tailoring engine comparing job requirements against verified candidate profile.
@@ -107,11 +28,21 @@ export async function generateTailoredMaterials(
   generator: CoverLetterGenerator = defaultCoverLetterGenerator
 ): Promise<TailoredMaterialsResult> {
   const combinedJobText = `${job.title}\n${job.description ?? ''}\n${job.location ?? ''}`;
-  const jobMentionedSkills = extractJobSkills(combinedJobText);
+  const jobMentionedSkills = extractSkillsFromText(combinedJobText);
 
   const candidateSkillsLower = new Map<string, string>();
   for (const s of candidate.skills) {
+    if (!s || typeof s !== 'string') continue;
     candidateSkillsLower.set(s.toLowerCase(), s);
+    const canonical = normalizeToCanonicalSkill(s);
+    if (!candidateSkillsLower.has(canonical.toLowerCase())) {
+      candidateSkillsLower.set(canonical.toLowerCase(), s);
+    }
+    // Handle combined skill entry like "HTML/CSS"
+    if (s.toLowerCase() === 'html/css') {
+      if (!candidateSkillsLower.has('html')) candidateSkillsLower.set('html', 'HTML');
+      if (!candidateSkillsLower.has('css')) candidateSkillsLower.set('css', 'CSS');
+    }
   }
 
   const matchedSkills: string[] = [];

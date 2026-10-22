@@ -1,54 +1,10 @@
 import type { ExtractedCandidateProfile, ExtractionConfidence } from './types.ts';
+import {
+  extractSkillsFromText,
+  CANONICAL_SKILLS,
+} from '../matching/keywords.ts';
 
-const EXPANDED_TECH_KEYWORDS = [
-  'React',
-  'Next.js',
-  'TypeScript',
-  'JavaScript',
-  'Node.js',
-  'Express',
-  'Nest.js',
-  'Python',
-  'Django',
-  'FastAPI',
-  'PostgreSQL',
-  'MySQL',
-  'SQLite',
-  'SQL',
-  'MongoDB',
-  'Redis',
-  'GraphQL',
-  'REST',
-  'Docker',
-  'Kubernetes',
-  'AWS',
-  'GCP',
-  'Azure',
-  'Git',
-  'GitHub',
-  'CI/CD',
-  'Tailwind',
-  'CSS',
-  'HTML',
-  'Redux',
-  'Vue',
-  'Angular',
-  'Java',
-  'Spring Boot',
-  'C++',
-  'C#',
-  '.NET',
-  'Go',
-  'Golang',
-  'Rust',
-  'PHP',
-  'Laravel',
-  'Linux',
-  'Prisma',
-  'Drizzle',
-  'Jest',
-  'Playwright',
-];
+export const EXPANDED_TECH_KEYWORDS = CANONICAL_SKILLS;
 
 const DEGREE_PATTERNS = [
   /\b(?:Bachelor(?:'s)?|BS|B\.S\.|BSc|B\.Sc\.|B\.E\.|BE)\b[^\n,.]*(?:in\s+[^\n,.]+)?/i,
@@ -167,27 +123,7 @@ export function extractCandidateProfileFromText(
   }
 
   // 4. Skills extraction
-  const detectedSkills: string[] = [];
-  for (const kw of EXPANDED_TECH_KEYWORDS) {
-    let pattern: RegExp;
-    if (kw === 'C++') {
-      pattern = /(?:^|\s)c\+\+(?:[\s,.;:!?]|$)/i;
-    } else if (kw === 'CI/CD') {
-      pattern = /\bci\s*\/\s*cd\b/i;
-    } else if (kw === 'REST') {
-      pattern = /\brest(?:ful)?(?:\s+api)?\b/i;
-    } else if (kw === 'C#') {
-      pattern = /(?:^|\s)c#(?:[\s,.;:!?]|$)/i;
-    } else if (kw === '.NET') {
-      pattern = /(?:^|\s)\.net(?:[\s,.;:!?]|$)/i;
-    } else {
-      pattern = new RegExp(`\\b${escapeRegex(kw)}\\b`, 'i');
-    }
-
-    if (pattern.test(rawText)) {
-      detectedSkills.push(kw);
-    }
-  }
+  const detectedSkills = extractSkillsFromText(rawText);
 
   if (detectedSkills.length >= 3) {
     confidence.skills = 'confirmed';

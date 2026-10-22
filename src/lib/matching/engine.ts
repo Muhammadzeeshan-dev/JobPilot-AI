@@ -5,76 +5,15 @@ import type {
   FitReason,
   FitGrade,
 } from './types.ts';
+import {
+  extractSkillsFromText,
+  normalizeCandidateSkills,
+  CANONICAL_SKILLS,
+} from './keywords.ts';
 
-// Common technical skills to scan for in job descriptions
-const KNOWN_TECH_KEYWORDS = [
-  'React',
-  'Next.js',
-  'TypeScript',
-  'JavaScript',
-  'Node.js',
-  'Python',
-  'PostgreSQL',
-  'SQL',
-  'REST',
-  'GraphQL',
-  'Go',
-  'Golang',
-  'Rust',
-  'Java',
-  'C++',
-  'AWS',
-  'Docker',
-  'Kubernetes',
-  'Tailwind',
-  'CSS',
-  'HTML',
-  'Git',
-  'Ruby',
-  'Rails',
-  'PHP',
-  'Laravel',
-  'Vue',
-  'Angular',
-  'MongoDB',
-  'Redis',
-  'CI/CD',
-  'Linux',
-];
-
-/**
- * Escapes regex special characters in keyword strings.
- */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Scans text for presence of technical skills using bounded word boundaries.
- */
-function extractMentionedSkills(text: string): string[] {
-  if (!text) return [];
-  const mentioned: string[] = [];
-
-  for (const kw of KNOWN_TECH_KEYWORDS) {
-    let pattern: RegExp;
-    if (kw === 'C++') {
-      pattern = /(?:^|\s)c\+\+(?:[\s,.;:!?]|$)/i;
-    } else if (kw === 'CI/CD') {
-      pattern = /\bci\s*\/\s*cd\b/i;
-    } else if (kw === 'REST') {
-      pattern = /\brest(?:ful)?(?:\s+api)?\b/i;
-    } else {
-      pattern = new RegExp(`\\b${escapeRegex(kw)}\\b`, 'i');
-    }
-
-    if (pattern.test(text)) {
-      mentioned.push(kw);
-    }
-  }
-
-  return mentioned;
-}
+// Backward compatibility alias
+export const extractMentionedSkills = extractSkillsFromText;
+export const KNOWN_TECH_KEYWORDS = CANONICAL_SKILLS;
 
 /**
  * Deterministic rule-based explainable fit evaluation engine.
@@ -98,8 +37,17 @@ export function calculateJobFitScore(
   const titleLower = job.title.toLowerCase();
 
   // 1. SKILL ALIGNMENT (40% Weight)
-  const jobMentionedSkills = extractMentionedSkills(combinedJobText);
-  const candidateSkillsSet = new Set(profile.skills.map((s) => s.toLowerCase()));
+  const jobMentionedSkills = extractSkillsFromText(combinedJobText);
+  const normalizedCandidateSkills = normalizeCandidateSkills(profile.skills);
+  const candidateSkillsSet = new Set(
+    normalizedCandidateSkills.map((s) => s.toLowerCase())
+  );
+  // Also preserve original skill strings in lowercase for custom non-canonical skills
+  for (const s of profile.skills) {
+    if (s && typeof s === 'string') {
+      candidateSkillsSet.add(s.trim().toLowerCase());
+    }
+  }
 
   const matchedSkills: string[] = [];
   const missingSkills: string[] = [];
