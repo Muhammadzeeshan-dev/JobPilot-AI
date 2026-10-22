@@ -44,6 +44,10 @@ export interface ApplicationWithJob {
   missingSkills?: string | null;
   portalUrl: string | null;
   requiresHumanReview: boolean;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  salaryOffered?: string | null;
+  followUpDate?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   job?: {
@@ -76,6 +80,11 @@ export interface UpdateApplicationInput {
   materialsGeneratedAt?: string | Date | null;
   materialsApprovedAt?: string | Date | null;
   exportedAt?: string | Date | null;
+  deadline?: string | Date | null;
+  followUpDate?: string | Date | null;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  salaryOffered?: string | null;
   resumeRef?: string;
   coverLetterRef?: string;
   generatedCoverLetter?: string | null;
@@ -84,4 +93,14 @@ export interface UpdateApplicationInput {
   generatedKeywords?: string | null;
   missingSkills?: string | null;
   portalUrl?: string;
+}
+
+export interface ApplicationEventRecord {
+  id: number;
+  applicationId: number;
+  eventType: string;
+  fromStatus: ApplicationStatus | null;
+  toStatus: ApplicationStatus | null;
+  notes: string | null;
+  createdAt: Date;
 }

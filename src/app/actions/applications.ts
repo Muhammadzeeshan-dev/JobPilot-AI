@@ -7,10 +7,14 @@ import {
   deleteApplication,
   getApplications,
   getApplicationByJobId,
+  getApplicationById,
+  getApplicationEvents,
+  createApplicationEvent,
 } from '@/lib/applications/service';
 import {
   type ApplicationStatus,
   type ApplicationWithJob,
+  type ApplicationEventRecord,
   type UpdateApplicationInput,
   isValidApplicationStatus,
 } from '@/lib/applications/types';
@@ -19,6 +23,7 @@ export interface ActionResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
+  alreadyExists?: boolean;
 }
 
 export async function saveJobAction(
@@ -30,9 +35,14 @@ export async function saveJobAction(
       return { success: false, error: 'Invalid Job ID provided' };
     }
 
+    const existing = await getApplicationByJobId(jobId);
+    if (existing) {
+      return { success: true, data: existing, alreadyExists: true };
+    }
+
     const application = await saveJob({ jobId, notes });
     revalidatePath('/');
-    return { success: true, data: application };
+    return { success: true, data: application, alreadyExists: false };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to save job';
     return { success: false, error: message };
@@ -97,6 +107,40 @@ export async function getApplicationForJobAction(
     return { success: true, data: app };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to retrieve application for job';
+    return { success: false, error: message };
+  }
+}
+
+export async function getApplicationEventsAction(
+  applicationId: number
+): Promise<ActionResponse<ApplicationEventRecord[]>> {
+  try {
+    if (!applicationId || typeof applicationId !== 'number' || applicationId <= 0) {
+      return { success: false, error: 'Invalid Application ID provided' };
+    }
+
+    const events = await getApplicationEvents(applicationId);
+    return { success: true, data: events };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to retrieve application events';
+    return { success: false, error: message };
+  }
+}
+
+export async function addApplicationNoteAction(
+  applicationId: number,
+  notes: string
+): Promise<ActionResponse<ApplicationWithJob>> {
+  try {
+    if (!applicationId || typeof applicationId !== 'number' || applicationId <= 0) {
+      return { success: false, error: 'Invalid Application ID provided' };
+    }
+
+    const updated = await updateApplication(applicationId, { notes });
+    revalidatePath('/');
+    return { success: true, data: updated };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to add application note';
     return { success: false, error: message };
   }
 }

@@ -31,6 +31,7 @@ const STAGES: { key: ApplicationStatus | 'all'; label: string }[] = [
   { key: 'all', label: 'All Tracked' },
   { key: 'saved', label: 'Saved' },
   { key: 'reviewed', label: 'Reviewed' },
+  { key: 'materials_ready', label: 'Materials Ready' },
   { key: 'applied', label: 'Applied' },
   { key: 'interviewing', label: 'Interviewing' },
   { key: 'offered', label: 'Offered' },
@@ -313,7 +314,7 @@ export function ApplicationsDrawer({
                       <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                         Transition stage:
                       </span>
-                      {(['saved', 'reviewed', 'applied', 'interviewing', 'offered', 'rejected'] as ApplicationStatus[]).map(
+                      {(['saved', 'reviewed', 'materials_ready', 'applied', 'interviewing', 'offered', 'rejected'] as ApplicationStatus[]).map(
                         (st) => (
                           <button
                             key={st}
@@ -335,7 +336,7 @@ export function ApplicationsDrawer({
                               textTransform: 'capitalize',
                             }}
                           >
-                            {st}
+                            {st === 'materials_ready' ? 'Materials Ready' : st}
                           </button>
                         )
                       )}

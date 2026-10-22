@@ -23,7 +23,10 @@ import { JobDetailModal } from './job-detail-modal';
 import { ProfileModal } from './profile-modal';
 import { ApplicationsDrawer } from './applications-drawer';
 import { TailoredMaterialsModal } from './tailored-materials-modal';
+import { ApplicationCockpit } from './application-cockpit';
+import { ApplicationWorkspaceModal } from './application-workspace-modal';
 import { generateTailoredMaterialsAction, type GenerateMaterialsResponse } from '@/app/actions/tailoring';
+import { updateApplicationAction } from '@/app/actions/applications';
 
 interface DashboardViewProps {
   stats: DashboardStatsResult;
@@ -38,9 +41,11 @@ export function DashboardView({
   initialProfile,
   initialApplications,
 }: DashboardViewProps) {
+  const [activeTab, setActiveTab] = useState<'discovery' | 'cockpit'>('discovery');
   const [profile, setProfile] = useState<CandidateProfileData>(initialProfile);
   const [applications, setApplications] = useState<ApplicationWithJob[]>(initialApplications);
   const [selectedJob, setSelectedJob] = useState<DashboardJobItem | null>(null);
+  const [selectedWorkspaceApp, setSelectedWorkspaceApp] = useState<ApplicationWithJob | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isApplicationsOpen, setIsApplicationsOpen] = useState(false);
   const [tailoringData, setTailoringData] = useState<GenerateMaterialsResponse | null>(null);
@@ -105,6 +110,9 @@ export function DashboardView({
           const filtered = prev.filter((a) => a.id !== res.data!.id);
           return [res.data!, ...filtered];
         });
+        if (res.alreadyExists) {
+          setSelectedWorkspaceApp(res.data);
+        }
       }
     } catch (err) {
       console.error('Quick save error:', err);
@@ -124,35 +132,60 @@ export function DashboardView({
 
   return (
     <main className="layout-wrapper">
-      {/* 1. Header with Neon DB status and Source Telemetry + Profile / Applications Cockpit Actions */}
+      {/* 1. Header with Neon DB status, Source Telemetry, and Discovery / Cockpit Navigation */}
       <DashboardHeader
         sourcesHealth={stats.sourcesHealth}
         totalActiveJobs={stats.totalActiveJobs}
         trackedApplicationsCount={applications.length}
+        activeTab={activeTab}
+        onTabChange={(tab) => setActiveTab(tab)}
         onOpenProfile={() => setIsProfileOpen(true)}
-        onOpenApplications={() => setIsApplicationsOpen(true)}
+        onOpenApplications={() => setActiveTab('cockpit')}
       />
 
-      {/* 2. Phase 2D Live Database Notice Banner */}
-      <section className="notice-banner" role="status" aria-label="Live Synchronization Banner">
-        <div className="notice-banner-icon" aria-hidden="true">
-          <ShieldCheck size={22} />
-        </div>
-        <div className="notice-banner-text">
-          <h4>Review-First Live Application Cockpit Active</h4>
-          <p>
-            You are browsing <strong>{stats.totalActiveJobs.toLocaleString()} real active vacancies</strong>{' '}
-            persisted into Neon PostgreSQL. JobPilot AI strictly enforces human-in-the-loop review before
-            any application is submitted. Fit scores are transparently calculated against your candidate profile.
-          </p>
-        </div>
-      </section>
+      {activeTab === 'cockpit' ? (
+        /* APPLICATION COCKPIT (Phase 6) */
+        <ApplicationCockpit
+          applications={applications}
+          candidateProfile={profile}
+          onOpenWorkspace={(app) => setSelectedWorkspaceApp(app)}
+          onOpenTailoring={(jobId) => {
+            const match = jobsResult.jobs.find((j) => j.id === jobId);
+            if (match) {
+              handlePrepareApplication(match);
+            }
+          }}
+          onAdvanceStage={async (appId, nextStatus) => {
+            const res = await updateApplicationAction({ id: appId, status: nextStatus });
+            if (res.success && res.data) {
+              handleApplicationUpdated(res.data);
+            }
+          }}
+          onSwitchToDiscovery={() => setActiveTab('discovery')}
+        />
+      ) : (
+        /* JOB DISCOVERY FEED (Phases 1-5) */
+        <>
+          {/* 2. Phase 2D Live Database Notice Banner */}
+          <section className="notice-banner" role="status" aria-label="Live Synchronization Banner">
+            <div className="notice-banner-icon" aria-hidden="true">
+              <ShieldCheck size={22} />
+            </div>
+            <div className="notice-banner-text">
+              <h4>Review-First Live Application Cockpit Active</h4>
+              <p>
+                You are browsing <strong>{stats.totalActiveJobs.toLocaleString()} real active vacancies</strong>{' '}
+                persisted into Neon PostgreSQL. JobPilot AI strictly enforces human-in-the-loop review before
+                any application is submitted. Fit scores are transparently calculated against your candidate profile.
+              </p>
+            </div>
+          </section>
 
-      {/* 3. Aggregate Metric Cards */}
-      <DashboardStats stats={stats} />
+          {/* 3. Aggregate Metric Cards */}
+          <DashboardStats stats={stats} />
 
-      {/* 4. Live Discovery Controls & Job Listings */}
-      <section className="card-section" aria-label="Job Discovery Cockpit">
+          {/* 4. Live Discovery Controls & Job Listings */}
+          <section className="card-section" aria-label="Job Discovery Cockpit">
         <div className="section-header">
           <div className="section-title-group">
             <h2>Live Vacancy Feed</h2>
@@ -285,12 +318,33 @@ export function DashboardView({
           </div>
         </div>
       </section>
+        </>
+      )}
 
       {/* 6. Footer */}
       <footer className="footer">
-        <div>JobPilot AI — Phase 3 Review-First Cockpit</div>
+        <div>JobPilot AI — Phase 6 Application Cockpit & Tailoring Engine</div>
         <div>Connected: Neon Serverless PostgreSQL (Ohio us-east-2)</div>
       </footer>
+
+      {/* Application Workspace Modal (Phase 6) */}
+      {selectedWorkspaceApp && (
+        <ApplicationWorkspaceModal
+          isOpen={Boolean(selectedWorkspaceApp)}
+          onClose={() => setSelectedWorkspaceApp(null)}
+          application={selectedWorkspaceApp}
+          onApplicationUpdated={(updated) => {
+            handleApplicationUpdated(updated);
+            setSelectedWorkspaceApp(updated);
+          }}
+          onOpenTailoring={(jobId) => {
+            const match = jobsResult.jobs.find((j) => j.id === jobId);
+            if (match) {
+              handlePrepareApplication(match);
+            }
+          }}
+        />
+      )}
 
       {/* Job Inspection & Breakdown Modal */}
       {selectedJob && (

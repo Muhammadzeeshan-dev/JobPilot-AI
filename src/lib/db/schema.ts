@@ -121,6 +121,10 @@ export const applications = pgTable(
     missingSkills: text('missing_skills'),
     portalUrl: text('portal_url'),
     requiresHumanReview: boolean('requires_human_review').default(true).notNull(),
+    contactName: text('contact_name'),
+    contactEmail: text('contact_email'),
+    salaryOffered: varchar('salary_offered', { length: 64 }),
+    followUpDate: timestamp('follow_up_date', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -128,7 +132,10 @@ export const applications = pgTable(
     uniqueIndex('applications_job_id_unique').on(table.jobId),
     index('applications_status_idx').on(table.status),
     index('applications_job_id_idx').on(table.jobId),
+    index('applications_candidate_profile_idx').on(table.candidateProfileId),
+    index('applications_follow_up_idx').on(table.followUpDate),
     index('applications_deadline_idx').on(table.deadline),
+    index('applications_updated_at_idx').on(table.updatedAt),
   ]
 );
 
@@ -158,6 +165,29 @@ export const candidateProfiles = pgTable(
   }
 );
 
+/**
+ * 5. application_events
+ * Audit trail and timeline history of application lifecycle events and status transitions.
+ */
+export const applicationEvents = pgTable(
+  'application_events',
+  {
+    id: serial('id').primaryKey(),
+    applicationId: integer('application_id')
+      .references(() => applications.id, { onDelete: 'cascade' })
+      .notNull(),
+    eventType: varchar('event_type', { length: 32 }).notNull(), // 'status_change', 'note_added', 'materials_approved', 'materials_exported', 'follow_up_set', 'follow_up_cleared'
+    fromStatus: varchar('from_status', { length: 32 }),
+    toStatus: varchar('to_status', { length: 32 }),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('application_events_app_id_idx').on(table.applicationId),
+    index('application_events_created_at_idx').on(table.createdAt),
+  ]
+);
+
 export type JobSource = typeof jobSources.$inferSelect;
 export type NewJobSource = typeof jobSources.$inferInsert;
 
@@ -169,3 +199,6 @@ export type NewApplication = typeof applications.$inferInsert;
 
 export type CandidateProfile = typeof candidateProfiles.$inferSelect;
 export type NewCandidateProfile = typeof candidateProfiles.$inferInsert;
+
+export type ApplicationEvent = typeof applicationEvents.$inferSelect;
+export type NewApplicationEvent = typeof applicationEvents.$inferInsert;

@@ -29,6 +29,13 @@
       "when": 1792642855841,
       "tag": "0003_skinny_blink",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792644606056,
+      "tag": "0004_gigantic_jazinda",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,10 @@
 import { eq, desc, sql } from 'drizzle-orm';
 import { getDb } from '../db/index.ts';
-import { applications, jobs } from '../db/schema.ts';
+import { applications, jobs, applicationEvents } from '../db/schema.ts';
 import {
   type ApplicationStatus,
   type ApplicationWithJob,
+  type ApplicationEventRecord,
   type SaveJobInput,
   type UpdateApplicationInput,
   isValidApplicationStatus,
@@ -31,6 +32,10 @@ export async function getApplications(statusFilter?: ApplicationStatus): Promise
         exportedAt: applications.exportedAt,
         deadline: applications.deadline,
         notes: applications.notes,
+        contactName: applications.contactName,
+        contactEmail: applications.contactEmail,
+        salaryOffered: applications.salaryOffered,
+        followUpDate: applications.followUpDate,
         resumeRef: applications.resumeRef,
         coverLetterRef: applications.coverLetterRef,
         generatedCoverLetter: applications.generatedCoverLetter,
@@ -110,6 +115,10 @@ export async function getApplicationByJobId(jobId: number): Promise<ApplicationW
         exportedAt: applications.exportedAt,
         deadline: applications.deadline,
         notes: applications.notes,
+        contactName: applications.contactName,
+        contactEmail: applications.contactEmail,
+        salaryOffered: applications.salaryOffered,
+        followUpDate: applications.followUpDate,
         resumeRef: applications.resumeRef,
         coverLetterRef: applications.coverLetterRef,
         generatedCoverLetter: applications.generatedCoverLetter,
@@ -149,6 +158,74 @@ export async function getApplicationByJobId(jobId: number): Promise<ApplicationW
     };
   } catch (err) {
     console.warn(`Failed to retrieve application for jobId ${jobId}:`, err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+/**
+ * Retrieves a single application by its primary key ID.
+ */
+export async function getApplicationById(id: number): Promise<ApplicationWithJob | null> {
+  try {
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: applications.id,
+        jobId: applications.jobId,
+        candidateProfileId: applications.candidateProfileId,
+        company: applications.company,
+        role: applications.role,
+        status: applications.status,
+        appliedAt: applications.appliedAt,
+        reviewedAt: applications.reviewedAt,
+        materialsGeneratedAt: applications.materialsGeneratedAt,
+        materialsApprovedAt: applications.materialsApprovedAt,
+        exportedAt: applications.exportedAt,
+        deadline: applications.deadline,
+        notes: applications.notes,
+        contactName: applications.contactName,
+        contactEmail: applications.contactEmail,
+        salaryOffered: applications.salaryOffered,
+        followUpDate: applications.followUpDate,
+        resumeRef: applications.resumeRef,
+        coverLetterRef: applications.coverLetterRef,
+        generatedCoverLetter: applications.generatedCoverLetter,
+        userEditedCoverLetter: applications.userEditedCoverLetter,
+        generatedResumeAlignment: applications.generatedResumeAlignment,
+        generatedKeywords: applications.generatedKeywords,
+        missingSkills: applications.missingSkills,
+        portalUrl: applications.portalUrl,
+        requiresHumanReview: applications.requiresHumanReview,
+        createdAt: applications.createdAt,
+        updatedAt: applications.updatedAt,
+        job: {
+          id: jobs.id,
+          title: jobs.title,
+          company: jobs.company,
+          location: jobs.location,
+          isRemote: jobs.isRemote,
+          jobType: jobs.jobType,
+          canonicalUrl: jobs.canonicalUrl,
+          url: jobs.url,
+          eligibilityStatus: jobs.eligibilityStatus,
+          publishedAt: jobs.publishedAt,
+          salarySnippet: jobs.salarySnippet,
+        },
+      })
+      .from(applications)
+      .leftJoin(jobs, eq(applications.jobId, jobs.id))
+      .where(eq(applications.id, id))
+      .limit(1);
+
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      ...r,
+      status: r.status as ApplicationStatus,
+      job: r.job && r.job.id ? r.job : null,
+    };
+  } catch (err) {
+    console.warn(`Failed to retrieve application for id ${id}:`, err instanceof Error ? err.message : String(err));
     return null;
   }
 }
@@ -198,6 +275,19 @@ export async function saveJob(input: SaveJobInput): Promise<ApplicationWithJob> 
     .returning();
 
   const row = inserted[0];
+
+  try {
+    await db.insert(applicationEvents).values({
+      applicationId: row.id,
+      eventType: 'status_change',
+      fromStatus: null,
+      toStatus: 'saved',
+      notes: input.notes ? `Application saved: ${input.notes}` : 'Application saved to tracking pipeline.',
+    });
+  } catch (eventErr) {
+    console.warn('Failed to record initial application event in saveJob:', eventErr);
+  }
+
   return {
     ...row,
     status: row.status as ApplicationStatus,
@@ -270,6 +360,16 @@ export async function updateApplication(
     materialsApprovedAt = new Date();
   }
 
+  let followUpDate = current.followUpDate;
+  if (updates.followUpDate !== undefined) {
+    followUpDate = updates.followUpDate ? new Date(updates.followUpDate) : null;
+  }
+
+  let deadline = current.deadline;
+  if (updates.deadline !== undefined) {
+    deadline = updates.deadline ? new Date(updates.deadline) : null;
+  }
+
   const updatedRows = await db
     .update(applications)
     .set({
@@ -277,6 +377,11 @@ export async function updateApplication(
       notes: updates.notes !== undefined ? updates.notes : current.notes,
       candidateProfileId:
         updates.candidateProfileId !== undefined ? updates.candidateProfileId : current.candidateProfileId,
+      contactName: updates.contactName !== undefined ? updates.contactName : current.contactName,
+      contactEmail: updates.contactEmail !== undefined ? updates.contactEmail : current.contactEmail,
+      salaryOffered: updates.salaryOffered !== undefined ? updates.salaryOffered : current.salaryOffered,
+      followUpDate,
+      deadline,
       appliedAt,
       reviewedAt,
       materialsApprovedAt,
@@ -309,8 +414,49 @@ export async function updateApplication(
 
   const row = updatedRows[0];
 
+  // Log application event if meaningful transition occurred
+  try {
+    if (updates.status && updates.status !== current.status) {
+      await db.insert(applicationEvents).values({
+        applicationId: id,
+        eventType: 'status_change',
+        fromStatus: current.status as ApplicationStatus,
+        toStatus: updates.status,
+        notes: updates.notes ?? `Status moved from ${current.status} to ${updates.status}`,
+      });
+    } else if (updates.followUpDate !== undefined && String(updates.followUpDate) !== String(current.followUpDate)) {
+      await db.insert(applicationEvents).values({
+        applicationId: id,
+        eventType: updates.followUpDate ? 'follow_up_set' : 'follow_up_cleared',
+        fromStatus: current.status as ApplicationStatus,
+        toStatus: current.status as ApplicationStatus,
+        notes: updates.followUpDate
+          ? `Follow-up scheduled for ${new Date(updates.followUpDate).toLocaleDateString()}`
+          : 'Follow-up date cleared',
+      });
+    } else if (updates.materialsApprovedAt && !current.materialsApprovedAt) {
+      await db.insert(applicationEvents).values({
+        applicationId: id,
+        eventType: 'materials_approved',
+        fromStatus: current.status as ApplicationStatus,
+        toStatus: (updates.status as ApplicationStatus) ?? current.status,
+        notes: 'Tailored application materials reviewed and approved.',
+      });
+    } else if (updates.notes !== undefined && updates.notes !== current.notes) {
+      await db.insert(applicationEvents).values({
+        applicationId: id,
+        eventType: 'note_updated',
+        fromStatus: current.status as ApplicationStatus,
+        toStatus: current.status as ApplicationStatus,
+        notes: updates.notes,
+      });
+    }
+  } catch (eventErr) {
+    console.warn(`Failed to log event for application ${id}:`, eventErr);
+  }
+
   // Re-fetch complete application with job details
-  const complete = await getApplicationByJobId(row.jobId ?? 0);
+  const complete = await getApplicationById(id);
   if (complete) return complete;
 
   return {
@@ -318,6 +464,74 @@ export async function updateApplication(
     status: row.status as ApplicationStatus,
     job: null,
   };
+}
+
+/**
+ * Retrieves the event timeline for an application.
+ */
+export async function getApplicationEvents(applicationId: number): Promise<ApplicationEventRecord[]> {
+  try {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(applicationEvents)
+      .where(eq(applicationEvents.applicationId, applicationId))
+      .orderBy(desc(applicationEvents.createdAt));
+
+    return rows.map((r) => ({
+      id: r.id,
+      applicationId: r.applicationId,
+      eventType: r.eventType,
+      fromStatus: (r.fromStatus as ApplicationStatus) || null,
+      toStatus: (r.toStatus as ApplicationStatus) || null,
+      notes: r.notes,
+      createdAt: new Date(r.createdAt),
+    }));
+  } catch (err) {
+    console.warn(`Failed to retrieve events for application ${applicationId}:`, err);
+    return [];
+  }
+}
+
+/**
+ * Creates a standalone application event (e.g. note, interview booked).
+ */
+export async function createApplicationEvent(
+  applicationId: number,
+  event: {
+    eventType: string;
+    fromStatus?: ApplicationStatus | null;
+    toStatus?: ApplicationStatus | null;
+    notes?: string;
+  }
+): Promise<ApplicationEventRecord | null> {
+  try {
+    const db = getDb();
+    const inserted = await db
+      .insert(applicationEvents)
+      .values({
+        applicationId,
+        eventType: event.eventType,
+        fromStatus: event.fromStatus ?? null,
+        toStatus: event.toStatus ?? null,
+        notes: event.notes ?? null,
+      })
+      .returning();
+
+    const r = inserted[0];
+    return {
+      id: r.id,
+      applicationId: r.applicationId,
+      eventType: r.eventType,
+      fromStatus: (r.fromStatus as ApplicationStatus) || null,
+      toStatus: (r.toStatus as ApplicationStatus) || null,
+      notes: r.notes,
+      createdAt: new Date(r.createdAt),
+    };
+  } catch (err) {
+    console.warn('Failed to create application event:', err);
+    return null;
+  }
 }
 
 /**
