@@ -1,6 +1,9 @@
 import { eq, and, sql, desc, or, ilike } from 'drizzle-orm';
 import { getDb } from './index.ts';
 import { jobs, jobSources } from './schema.ts';
+import { formatJobDescription, cleanDescriptionExcerpt } from '../normalization/text.ts';
+
+export { formatJobDescription, cleanDescriptionExcerpt };
 
 export interface JobFilterOptions {
   q?: string;
@@ -22,6 +25,7 @@ export interface DashboardJobItem {
   jobType: string | null;
   url: string;
   canonicalUrl: string;
+  description?: string | null;
   descriptionExcerpt: string | null;
   salarySnippet: string | null;
   publishedAt: Date | null;
@@ -61,29 +65,6 @@ export interface DashboardStatsResult {
   error?: string;
 }
 
-/**
- * Strips HTML tags and excessive whitespace to produce a safe, clean excerpt.
- */
-export function cleanDescriptionExcerpt(raw: string | null | undefined, maxLength = 220): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-
-  const stripped = raw
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&rsquo;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!stripped) return null;
-  if (stripped.length <= maxLength) return stripped;
-  return stripped.slice(0, maxLength).trimEnd() + '...';
-}
 
 /**
  * Safely parses JSON array of strings, returning fallback if invalid.
@@ -219,7 +200,8 @@ export async function getDashboardJobs(options: JobFilterOptions = {}): Promise<
       jobType: r.jobType,
       url: r.url,
       canonicalUrl: r.canonicalUrl,
-      descriptionExcerpt: cleanDescriptionExcerpt(r.description),
+      description: formatJobDescription(r.description),
+      descriptionExcerpt: cleanDescriptionExcerpt(r.description, 220),
       salarySnippet: r.salarySnippet,
       publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
       discoveredAt: new Date(r.discoveredAt),
@@ -394,7 +376,7 @@ export async function getJobDetailsById(id: number): Promise<CompleteJobDetails 
       jobType: r.jobType,
       url: r.url,
       canonicalUrl: r.canonicalUrl,
-      description: r.description,
+      description: formatJobDescription(r.description),
       descriptionExcerpt: cleanDescriptionExcerpt(r.description, 220),
       salarySnippet: r.salarySnippet,
       publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,

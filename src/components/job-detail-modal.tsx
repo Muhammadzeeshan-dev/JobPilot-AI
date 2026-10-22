@@ -481,8 +481,8 @@ export function JobDetailModal({
                 whiteSpace: 'pre-line',
               }}
             >
-              {job.descriptionExcerpt
-                ? job.descriptionExcerpt
+              {job.description || job.descriptionExcerpt
+                ? (job.description || job.descriptionExcerpt)
                 : 'No extended description text was provided in the source feed. Please review requirements on the source portal.'}
             </div>
           </div>

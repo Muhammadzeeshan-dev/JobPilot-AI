@@ -92,7 +92,7 @@ export function DashboardView({
             location: job.location,
             isRemote: job.isRemote,
             jobType: job.jobType,
-            description: job.descriptionExcerpt,
+            description: job.description || job.descriptionExcerpt,
             eligibilityStatus: job.eligibilityStatus as any,
           },
           profile
@@ -362,7 +362,7 @@ export function DashboardView({
                 location: selectedJob.location,
                 isRemote: selectedJob.isRemote,
                 jobType: selectedJob.jobType,
-                description: selectedJob.descriptionExcerpt,
+                description: selectedJob.description || selectedJob.descriptionExcerpt,
                 eligibilityStatus: selectedJob.eligibilityStatus as any,
               },
               profile
