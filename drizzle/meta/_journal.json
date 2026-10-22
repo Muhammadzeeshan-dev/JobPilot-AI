@@ -8,6 +8,13 @@
       "when": 1792554669037,
       "tag": "0000_rare_skreet",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792639192370,
+      "tag": "0001_careless_thunderbolts",
+      "breakpoints": true
     }
   ]
 }

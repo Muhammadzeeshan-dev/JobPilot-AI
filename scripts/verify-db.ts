@@ -124,6 +124,21 @@ async function verify() {
   const appsCount = await sql`SELECT count(*)::int as count FROM applications;`;
   console.log(`\n10. Applications table count: ${appsCount[0]?.count ?? 0}`);
 
+  // 11. Column length distribution
+  const lengths = await sql`
+    SELECT
+      max(length(source_job_id)) as max_source_job_id,
+      max(length(title)) as max_title,
+      max(length(normalized_title)) as max_normalized_title,
+      max(length(company)) as max_company,
+      max(length(normalized_company)) as max_normalized_company,
+      max(length(location)) as max_location,
+      max(length(job_type)) as max_job_type,
+      max(length(salary_snippet)) as max_salary_snippet
+    FROM jobs;
+  `;
+  console.log(`\n11. Column max lengths in DB:`, lengths[0]);
+
   console.log('\n--- Verification Finished ---');
 }
 

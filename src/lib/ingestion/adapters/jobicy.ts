@@ -8,6 +8,7 @@ import type {
 import { safeFetchJson } from '../client.ts';
 import { generateJobFingerprint } from '../../normalization/fingerprint.ts';
 import { evaluatePakistanEligibility } from '../../normalization/eligibility.ts';
+import { isSafeHttpUrl } from '../../normalization/url.ts';
 
 interface JobicyRawItem {
   id?: number | string;
@@ -100,9 +101,9 @@ export class JobicyAdapter implements JobFeedAdapter {
       const company = (raw.companyName ?? '').trim();
       const listingUrl = (raw.url ?? '').trim();
 
-      if (!title || !company || !listingUrl) {
+      if (!title || !company || !listingUrl || !isSafeHttpUrl(listingUrl)) {
         skippedMalformed++;
-        diagnostics.push(`Item at index ${i} skipped: missing required jobTitle, companyName, or url`);
+        diagnostics.push(`Item at index ${i} skipped: missing required jobTitle, companyName, or valid HTTP(S) url`);
         continue;
       }
 
@@ -120,9 +121,10 @@ export class JobicyAdapter implements JobFeedAdapter {
 
       // Parse pubDate
       let publishedAt: Date | null = null;
+      const maxFutureDate = Date.now() + 86400000 * 2;
       if (raw.pubDate) {
         const parsed = new Date(raw.pubDate);
-        if (!isNaN(parsed.getTime())) {
+        if (!isNaN(parsed.getTime()) && parsed.getTime() > 0 && parsed.getTime() <= maxFutureDate) {
           publishedAt = parsed;
         }
       }
@@ -170,7 +172,7 @@ export class JobicyAdapter implements JobFeedAdapter {
         eligibilityReasons: eligibility.reasons,
         eligibilityEvidence: eligibility.evidence as unknown as Record<string, unknown>,
         jobType: typeTags[0] ?? null,
-        url: listingUrl,
+        url: fingerprint.canonicalUrl || listingUrl,
         canonicalUrl: fingerprint.canonicalUrl,
         description,
         salarySnippet,

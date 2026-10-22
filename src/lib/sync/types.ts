@@ -65,6 +65,7 @@ export interface SyncRepository {
   findSourceBySlug?(slug: string): Promise<number | null>;
   updateSourceHealth(health: SourceHealthOutcome): Promise<void>;
   findJobBySourceKey(sourceId: number, sourceJobId: string): Promise<ExistingJobSummary | null>;
+  findExistingSourceJobIds?(sourceId: number, sourceJobIds: string[]): Promise<Set<string>>;
   findActiveJobsBySource(sourceId: number): Promise<ExistingJobSummary[]>;
   upsertJob(
     job: IngestedJob,

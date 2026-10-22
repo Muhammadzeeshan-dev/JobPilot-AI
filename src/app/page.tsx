@@ -119,14 +119,29 @@ export default async function HomePage({ searchParams }: PageProps) {
         {jobsResult.jobs.length === 0 ? (
           <div className="empty-state">
             <Search className="empty-state-icon" />
-            <h3>No matching vacancies found</h3>
-            <p>
-              We couldn&apos;t find any active jobs matching your search and filter criteria. Try adjusting your
-              keywords or resetting your filters.
-            </p>
-            <Link href="/" className="clear-filters-btn">
-              Reset All Filters
-            </Link>
+            {jobsResult.totalCount > 0 ? (
+              <>
+                <h3>Page {jobsResult.page} is out of range</h3>
+                <p>
+                  There are <strong>{jobsResult.totalCount.toLocaleString()}</strong> matching vacancies across{' '}
+                  <strong>{jobsResult.totalPages}</strong> pages.
+                </p>
+                <Link href="/" className="clear-filters-btn">
+                  Back to Page 1
+                </Link>
+              </>
+            ) : (
+              <>
+                <h3>No matching vacancies found</h3>
+                <p>
+                  We couldn&apos;t find any active jobs matching your search and filter criteria. Try adjusting your
+                  keywords or resetting your filters.
+                </p>
+                <Link href="/" className="clear-filters-btn">
+                  Reset All Filters
+                </Link>
+              </>
+            )}
           </div>
         ) : (
           <>

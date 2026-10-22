@@ -179,13 +179,13 @@ export async function runIngestionBatch(
       }
     }
 
-    // Keep only clusters that have cross-source overlap (> 1)
+    // Keep only clusters that have cross-source overlap (present in > 1 distinct sources)
     const crossSourceClusters: Record<
       string,
       { count: number; sources: string[]; titles: string[] }
     > = {};
     for (const [hash, info] of Object.entries(clusterMap)) {
-      if (info.count > 1) {
+      if (info.sources.length > 1) {
         crossSourceClusters[hash] = info;
       }
     }

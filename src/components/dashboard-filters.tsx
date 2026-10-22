@@ -22,6 +22,11 @@ export function DashboardFilters({ sources }: DashboardFiltersProps) {
 
   const [searchTerm, setSearchTerm] = useState(currentQ);
 
+  // Synchronize internal input state if searchParams change externally (e.g. Reset All Filters or navigation)
+  React.useEffect(() => {
+    setSearchTerm(currentQ);
+  }, [currentQ]);
+
   const updateParam = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     if (value && value !== 'all') {

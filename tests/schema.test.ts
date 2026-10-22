@@ -31,3 +31,23 @@ test('Schema: applications table enforces human review policy', () => {
   assert.ok(applications.requiresHumanReview);
   assert.equal(applications.requiresHumanReview.notNull, true);
 });
+
+test('Schema: jobs and applications tables use text for title, company, and location to prevent length overflow', () => {
+  assert.equal(jobs.title.dataType, 'string');
+  assert.equal(jobs.title.columnType, 'PgText');
+
+  assert.equal(jobs.normalizedTitle.dataType, 'string');
+  assert.equal(jobs.normalizedTitle.columnType, 'PgText');
+
+  assert.equal(jobs.company.dataType, 'string');
+  assert.equal(jobs.company.columnType, 'PgText');
+
+  assert.equal(jobs.normalizedCompany.dataType, 'string');
+  assert.equal(jobs.normalizedCompany.columnType, 'PgText');
+
+  assert.equal(jobs.location.dataType, 'string');
+  assert.equal(jobs.location.columnType, 'PgText');
+
+  assert.equal(applications.company.columnType, 'PgText');
+  assert.equal(applications.role.columnType, 'PgText');
+});

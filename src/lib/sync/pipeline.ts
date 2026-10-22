@@ -123,15 +123,34 @@ export async function synchronizeFeeds(
     const observedJobIds = new Set<string>();
     let upsertFailures = 0;
 
+    // In dry-run, batch-lookup existing IDs if supported by repository to eliminate N+1 query latency
+    let existingIdSet: Set<string> | null = null;
+    if (dryRun && sourceId !== 0 && repo.findExistingSourceJobIds) {
+      try {
+        existingIdSet = await repo.findExistingSourceJobIds(
+          sourceId,
+          sourceJobs.map((j) => j.sourceJobId)
+        );
+      } catch (batchErr) {
+        diagnostics.push(
+          `Batch key lookup failed for ${seed.slug}, falling back to key-by-key check: ${String(batchErr)}`
+        );
+      }
+    }
+
     // 4. Upsert/Plan observed jobs
     for (const job of sourceJobs) {
       observedJobIds.add(job.sourceJobId);
 
       if (dryRun) {
-        const existing =
-          sourceId === 0 ? null : await repo.findJobBySourceKey(sourceId, job.sourceJobId);
+        const isExisting =
+          sourceId === 0
+            ? false
+            : existingIdSet !== null
+              ? existingIdSet.has(job.sourceJobId)
+              : Boolean(await repo.findJobBySourceKey(sourceId, job.sourceJobId));
 
-        if (!existing) {
+        if (!isExisting) {
           insertedCount++;
           actionPlan.push({
             action: 'insert',

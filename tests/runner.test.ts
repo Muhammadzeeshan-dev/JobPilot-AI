@@ -218,6 +218,16 @@ test('Runner: Detects cross-source similarity clusters without merging rows', as
     batchResult.crossSourceClusters['shared-content-hash-777'].sources.sort(),
     ['source-x', 'source-y'].sort()
   );
+
+  // Single source with distinct vacancies sharing a hash should not form a cross-source cluster
+  const jobSingle1 = { ...jobOnSourceX, sourceJobId: 'single-1', contentHash: 'single-source-hash' };
+  const jobSingle2 = { ...jobOnSourceX, sourceJobId: 'single-2', contentHash: 'single-source-hash' };
+  const adapterSingle = createMockAdapter('source-x', 'Source X', [jobSingle1, jobSingle2]);
+  const singleResult = await runIngestionBatch({
+    customAdapters: [adapterSingle],
+    interAdapterDelayMs: 0,
+  });
+  assert.equal(singleResult.crossSourceClusters['single-source-hash'], undefined);
 });
 
 test('Runner: Enforces in-process concurrency lock to prevent overlapping runs', async () => {

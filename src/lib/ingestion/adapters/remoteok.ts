@@ -8,6 +8,7 @@ import type {
 import { safeFetchJson } from '../client.ts';
 import { generateJobFingerprint } from '../../normalization/fingerprint.ts';
 import { evaluatePakistanEligibility } from '../../normalization/eligibility.ts';
+import { isSafeHttpUrl } from '../../normalization/url.ts';
 
 interface RemoteOkRawItem {
   id?: string | number;
@@ -97,10 +98,10 @@ export class RemoteOkAdapter implements JobFeedAdapter {
       const company = (raw.company ?? '').trim();
       const listingUrl = (raw.url ?? raw.apply_url ?? '').trim();
 
-      // Required field validation
-      if (!title || !company || !listingUrl) {
+      // Required field validation & URL safety check
+      if (!title || !company || !listingUrl || !isSafeHttpUrl(listingUrl)) {
         skippedMalformed++;
-        diagnostics.push(`Item at index ${i} skipped: missing required title, company, or URL`);
+        diagnostics.push(`Item at index ${i} skipped: missing required title, company, or valid HTTP(S) URL`);
         continue;
       }
 
@@ -111,9 +112,10 @@ export class RemoteOkAdapter implements JobFeedAdapter {
 
       // Parse publication date: check ISO date string first, then unix epoch
       let publishedAt: Date | null = null;
+      const maxFutureDate = Date.now() + 86400000 * 2; // Allow up to 48 hours in future for timezone shifts
       if (raw.date) {
         const parsed = new Date(raw.date);
-        if (!isNaN(parsed.getTime())) {
+        if (!isNaN(parsed.getTime()) && parsed.getTime() > 0 && parsed.getTime() <= maxFutureDate) {
           publishedAt = parsed;
         }
       }
@@ -122,7 +124,7 @@ export class RemoteOkAdapter implements JobFeedAdapter {
         if (!isNaN(epochNum) && epochNum > 0) {
           // Check if epoch is in seconds or milliseconds
           const parsed = new Date(epochNum > 1e11 ? epochNum : epochNum * 1000);
-          if (!isNaN(parsed.getTime())) {
+          if (!isNaN(parsed.getTime()) && parsed.getTime() > 0 && parsed.getTime() <= maxFutureDate) {
             publishedAt = parsed;
           }
         }
@@ -169,7 +171,7 @@ export class RemoteOkAdapter implements JobFeedAdapter {
         eligibilityReasons: eligibility.reasons,
         eligibilityEvidence: eligibility.evidence as unknown as Record<string, unknown>,
         jobType: tags.find((t) => /full[-\s]?time|contract|part[-\s]?time|internship/i.test(t)) ?? null,
-        url: listingUrl,
+        url: fingerprint.canonicalUrl || listingUrl,
         canonicalUrl: fingerprint.canonicalUrl,
         description,
         salarySnippet,

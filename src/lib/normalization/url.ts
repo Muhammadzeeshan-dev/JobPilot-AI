@@ -37,6 +37,22 @@ export interface NormalizedUrlResult {
 }
 
 /**
+ * Strictly verifies whether a URL uses a safe web protocol (http: or https:).
+ * Rejects javascript:, data:, file:, and empty or malformed strings.
+ */
+export function isSafeHttpUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Conservatively normalizes a job application/listing URL.
  *
  * Rules:

@@ -95,6 +95,27 @@ export class DrizzleSyncRepository implements SyncRepository {
     return rows[0] ?? null;
   }
 
+  async findExistingSourceJobIds(sourceId: number, sourceJobIds: string[]): Promise<Set<string>> {
+    if (sourceJobIds.length === 0) return new Set();
+    const db = getDb();
+    const existing = new Set<string>();
+    const chunkSize = 100;
+
+    for (let i = 0; i < sourceJobIds.length; i += chunkSize) {
+      const chunk = sourceJobIds.slice(i, i + chunkSize);
+      const rows = await db
+        .select({ sourceJobId: jobs.sourceJobId })
+        .from(jobs)
+        .where(and(eq(jobs.sourceId, sourceId), inArray(jobs.sourceJobId, chunk)));
+
+      for (const r of rows) {
+        existing.add(r.sourceJobId);
+      }
+    }
+
+    return existing;
+  }
+
   async findActiveJobsBySource(sourceId: number): Promise<ExistingJobSummary[]> {
     const db = getDb();
 

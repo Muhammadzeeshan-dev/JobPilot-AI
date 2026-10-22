@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeJobUrl } from '../src/lib/normalization/url.ts';
+import { normalizeJobUrl, isSafeHttpUrl } from '../src/lib/normalization/url.ts';
 
 test('URL Normalization: Strips marketing and analytics tracking parameters', () => {
   const dirtyUrl =
@@ -65,4 +65,16 @@ test('URL Normalization: Safely handles malformed URLs and empty inputs', () => 
 
   assert.equal(resMalformed.isValid, false);
   assert.equal(resEmpty.isValid, false);
+});
+
+test('URL Normalization: isSafeHttpUrl strictly verifies safe web protocols', () => {
+  assert.equal(isSafeHttpUrl('https://example.com/job/123'), true);
+  assert.equal(isSafeHttpUrl('http://jobs.example.org'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpUrl('data:text/html,test'), false);
+  assert.equal(isSafeHttpUrl('file:///c:/path'), false);
+  assert.equal(isSafeHttpUrl(''), false);
+  assert.equal(isSafeHttpUrl(null), false);
+  assert.equal(isSafeHttpUrl(undefined), false);
+  assert.equal(isSafeHttpUrl('not-a-url'), false);
 });

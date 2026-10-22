@@ -223,3 +223,31 @@ test('Adapters: Handle malformed JSON safely', async () => {
   assert.ok(result.health.errorMessage?.includes('Malformed JSON'));
   assert.equal(result.jobs.length, 0);
 });
+
+test('Adapters: Safely drop items with unsafe URL protocols (javascript, data, file)', async () => {
+  const adapter = new RemoteOkAdapter();
+  const unsafePayload = [
+    { legal: 'notice' },
+    {
+      id: 'rok-xss-1',
+      company: 'Evil Corp',
+      position: 'Hacker',
+      url: 'javascript:alert(document.cookie)',
+    },
+    {
+      id: 'rok-safe-1',
+      company: 'Safe Corp',
+      position: 'Engineer',
+      url: 'https://remoteok.com/jobs/12345',
+    },
+  ];
+
+  const result = await adapter.fetchJobs({
+    customFetch: async () => new Response(JSON.stringify(unsafePayload), { status: 200 }),
+  });
+
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].sourceJobId, 'rok-safe-1');
+  assert.equal(result.jobs[0].url, 'https://remoteok.com/jobs/12345');
+  assert.equal(result.health.skippedMalformed, 1);
+});

@@ -59,6 +59,17 @@ export class MockSyncRepository implements SyncRepository {
     return null;
   }
 
+  async findExistingSourceJobIds(sourceId: number, sourceJobIds: string[]): Promise<Set<string>> {
+    const existing = new Set<string>();
+    const targetSet = new Set(sourceJobIds);
+    for (const job of this.jobs.values()) {
+      if (job.sourceId === sourceId && targetSet.has(job.sourceJobId)) {
+        existing.add(job.sourceJobId);
+      }
+    }
+    return existing;
+  }
+
   async findActiveJobsBySource(sourceId: number): Promise<ExistingJobSummary[]> {
     if (this.simulateFindActiveJobsFailure) {
       throw new Error('Simulated database query failure in findActiveJobsBySource');

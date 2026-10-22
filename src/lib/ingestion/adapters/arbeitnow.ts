@@ -8,6 +8,7 @@ import type {
 import { safeFetchJson } from '../client.ts';
 import { generateJobFingerprint } from '../../normalization/fingerprint.ts';
 import { evaluatePakistanEligibility } from '../../normalization/eligibility.ts';
+import { isSafeHttpUrl } from '../../normalization/url.ts';
 
 interface ArbeitnowRawItem {
   slug?: string;
@@ -93,9 +94,9 @@ export class ArbeitnowAdapter implements JobFeedAdapter {
       const company = (raw.company_name ?? '').trim();
       const listingUrl = (raw.url ?? '').trim();
 
-      if (!title || !company || !listingUrl) {
+      if (!title || !company || !listingUrl || !isSafeHttpUrl(listingUrl)) {
         skippedMalformed++;
-        diagnostics.push(`Item at index ${i} skipped: missing required title, company_name, or url`);
+        diagnostics.push(`Item at index ${i} skipped: missing required title, company_name, or valid HTTP(S) url`);
         continue;
       }
 
@@ -108,11 +109,12 @@ export class ArbeitnowAdapter implements JobFeedAdapter {
 
       // Parse publication date from unix timestamp (seconds)
       let publishedAt: Date | null = null;
+      const maxFutureDate = Date.now() + 86400000 * 2;
       if (raw.created_at) {
         const epochSeconds = Number(raw.created_at);
         if (!isNaN(epochSeconds) && epochSeconds > 0) {
           const parsed = new Date(epochSeconds * 1000);
-          if (!isNaN(parsed.getTime())) {
+          if (!isNaN(parsed.getTime()) && parsed.getTime() > 0 && parsed.getTime() <= maxFutureDate) {
             publishedAt = parsed;
           }
         }
@@ -155,7 +157,7 @@ export class ArbeitnowAdapter implements JobFeedAdapter {
         eligibilityReasons: eligibility.reasons,
         eligibilityEvidence: eligibility.evidence as unknown as Record<string, unknown>,
         jobType: jobTypes[0] ?? null,
-        url: listingUrl,
+        url: fingerprint.canonicalUrl || listingUrl,
         canonicalUrl: fingerprint.canonicalUrl,
         description,
         salarySnippet: null, // Arbeitnow free API does not structure salary fields

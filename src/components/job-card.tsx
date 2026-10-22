@@ -139,16 +139,22 @@ export function JobCard({ job }: JobCardProps) {
           </span>
         </div>
 
-        <a
-          href={job.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="apply-button"
-          aria-label={`Apply for ${job.title} at ${job.company} on ${job.sourceName}`}
-        >
-          <span>Apply on {job.sourceName}</span>
-          <ExternalLink size={13} />
-        </a>
+        {job.url && /^https?:\/\//i.test(job.url) ? (
+          <a
+            href={job.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="apply-button"
+            aria-label={`Apply for ${job.title} at ${job.company} on ${job.sourceName}`}
+          >
+            <span>Apply on {job.sourceName}</span>
+            <ExternalLink size={13} />
+          </a>
+        ) : (
+          <span className="apply-button disabled" aria-disabled="true">
+            <span>Link Unavailable</span>
+          </span>
+        )}
       </div>
     </article>
   );
