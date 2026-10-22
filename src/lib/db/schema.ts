@@ -105,18 +105,48 @@ export const applications = pgTable(
     role: text('role').notNull(),
     status: varchar('status', { length: 32 }).default('saved').notNull(),
     appliedAt: timestamp('applied_at', { withTimezone: true }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     deadline: timestamp('deadline', { withTimezone: true }),
     notes: text('notes'),
+    resumeRef: text('resume_ref'),
+    coverLetterRef: text('cover_letter_ref'),
     portalUrl: text('portal_url'),
     requiresHumanReview: boolean('requires_human_review').default(true).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    uniqueIndex('applications_job_id_unique').on(table.jobId),
     index('applications_status_idx').on(table.status),
     index('applications_job_id_idx').on(table.jobId),
     index('applications_deadline_idx').on(table.deadline),
   ]
+);
+
+/**
+ * 4. candidate_profiles
+ * Candidate profile for explainable job fit scoring, matching, and application tracking.
+ */
+export const candidateProfiles = pgTable(
+  'candidate_profiles',
+  {
+    id: serial('id').primaryKey(),
+    fullName: text('full_name').notNull(),
+    email: text('email'),
+    headline: text('headline'),
+    skills: text('skills').default('[]').notNull(), // JSON array of string skill tokens
+    education: text('education'),
+    experienceYears: integer('experience_years').default(0).notNull(),
+    experienceSummary: text('experience_summary'),
+    preferredRoles: text('preferred_roles').default('[]').notNull(), // JSON array of role strings
+    preferredLocations: text('preferred_locations').default('[]').notNull(), // JSON array of location strings
+    remotePreference: varchar('remote_preference', { length: 32 }).default('remote_only').notNull(),
+    workAuthorization: text('work_authorization'),
+    resumeText: text('resume_text'),
+    resumeFileName: text('resume_file_name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  }
 );
 
 export type JobSource = typeof jobSources.$inferSelect;
@@ -127,3 +157,6 @@ export type NewJob = typeof jobs.$inferInsert;
 
 export type Application = typeof applications.$inferSelect;
 export type NewApplication = typeof applications.$inferInsert;
+
+export type CandidateProfile = typeof candidateProfiles.$inferSelect;
+export type NewCandidateProfile = typeof candidateProfiles.$inferInsert;

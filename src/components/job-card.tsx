@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import {
   ExternalLink,
@@ -9,14 +11,28 @@ import {
   HelpCircle,
   XCircle,
   Sparkles,
+  Bookmark,
+  ChevronRight,
 } from 'lucide-react';
 import type { DashboardJobItem } from '@/lib/db/jobs-query';
+import type { FitEvaluationResult } from '@/lib/matching/types';
+import type { ApplicationWithJob } from '@/lib/applications/types';
 
 interface JobCardProps {
   job: DashboardJobItem;
+  fitEvaluation?: FitEvaluationResult;
+  application?: ApplicationWithJob | null;
+  onInspect?: (job: DashboardJobItem) => void;
+  onQuickSave?: (jobId: number) => void;
 }
 
-export function JobCard({ job }: JobCardProps) {
+export function JobCard({
+  job,
+  fitEvaluation,
+  application,
+  onInspect,
+  onQuickSave,
+}: JobCardProps) {
   // Format published date honestly
   const formatPublishedDate = (date: Date | null) => {
     if (!date) return 'Publication time unavailable';
@@ -68,6 +84,24 @@ export function JobCard({ job }: JobCardProps) {
     }
   };
 
+  const getFitBadge = () => {
+    if (!fitEvaluation) return null;
+    let badgeClass = 'low';
+    if (fitEvaluation.grade === 'strong_match') badgeClass = 'strong';
+    else if (fitEvaluation.grade === 'good_match') badgeClass = 'good';
+    else if (fitEvaluation.grade === 'moderate_match') badgeClass = 'moderate';
+
+    return (
+      <span
+        className={`badge-fit-card ${badgeClass}`}
+        title={`Candidate Fit: ${fitEvaluation.overallScore}% (${fitEvaluation.grade.replace('_', ' ')})`}
+      >
+        <Sparkles size={11} />
+        <span>{fitEvaluation.overallScore}% Fit</span>
+      </span>
+    );
+  };
+
   return (
     <article className="job-card" id={`job-${job.id}`}>
       {/* Header: Title, Company, Location, and Core Badges */}
@@ -92,6 +126,16 @@ export function JobCard({ job }: JobCardProps) {
 
         {/* Badges Column */}
         <div className="job-badges-row">
+          {/* Fit Score Badge */}
+          {getFitBadge()}
+
+          {/* Application Pipeline Status Badge if tracked */}
+          {application && (
+            <span className={`badge-status ${application.status}`}>
+              {application.status}
+            </span>
+          )}
+
           <span className="badge-source">{job.sourceName}</span>
 
           {job.isRemote && <span className="badge-remote">Remote</span>}
@@ -139,22 +183,58 @@ export function JobCard({ job }: JobCardProps) {
           </span>
         </div>
 
-        {job.url && /^https?:\/\//i.test(job.url) ? (
-          <a
-            href={job.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="apply-button"
-            aria-label={`Apply for ${job.title} at ${job.company} on ${job.sourceName}`}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {/* Save / Status Button */}
+          {!application ? (
+            <button
+              type="button"
+              className="btn-secondary btn-action-sm"
+              onClick={() => onQuickSave?.(job.id)}
+              title="Save to review pipeline"
+            >
+              <Bookmark size={13} />
+              <span>Save</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary btn-action-sm"
+              onClick={() => onInspect?.(job)}
+              title="View tracked application"
+            >
+              <span>Tracked ({application.status})</span>
+            </button>
+          )}
+
+          {/* Inspect & Breakdown Button */}
+          <button
+            type="button"
+            className="btn-secondary btn-action-sm"
+            style={{ color: 'var(--accent-cyan)', borderColor: 'rgba(56, 189, 248, 0.3)' }}
+            onClick={() => onInspect?.(job)}
           >
-            <span>Apply on {job.sourceName}</span>
-            <ExternalLink size={13} />
-          </a>
-        ) : (
-          <span className="apply-button disabled" aria-disabled="true">
-            <span>Link Unavailable</span>
-          </span>
-        )}
+            <span>Inspect & Fit</span>
+            <ChevronRight size={13} />
+          </button>
+
+          {/* Direct External Link */}
+          {job.url && /^https?:\/\//i.test(job.url) ? (
+            <a
+              href={job.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="apply-button"
+              aria-label={`Apply for ${job.title} at ${job.company} on ${job.sourceName}`}
+            >
+              <span>Apply</span>
+              <ExternalLink size={13} />
+            </a>
+          ) : (
+            <span className="apply-button disabled" aria-disabled="true">
+              <span>Link Unavailable</span>
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );

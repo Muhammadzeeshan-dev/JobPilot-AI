@@ -122,7 +122,9 @@ async function verify() {
 
   // 10. Applications table count
   const appsCount = await sql`SELECT count(*)::int as count FROM applications;`;
+  const profilesCount = await sql`SELECT count(*)::int as count FROM candidate_profiles;`;
   console.log(`\n10. Applications table count: ${appsCount[0]?.count ?? 0}`);
+  console.log(`    Candidate profiles count: ${profilesCount[0]?.count ?? 0}`);
 
   // 11. Column length distribution
   const lengths = await sql`

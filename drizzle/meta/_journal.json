@@ -15,6 +15,13 @@
       "when": 1792639192370,
       "tag": "0001_careless_thunderbolts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792640594704,
+      "tag": "0002_lyrical_thunderball",
+      "breakpoints": true
     }
   ]
 }
