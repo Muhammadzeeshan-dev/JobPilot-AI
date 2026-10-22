@@ -2,6 +2,12 @@ import { eq, and, sql, desc, or, ilike } from 'drizzle-orm';
 import { getDb } from './index.ts';
 import { jobs, jobSources } from './schema.ts';
 import { formatJobDescription, cleanDescriptionExcerpt } from '../normalization/text.ts';
+import type { FitEvaluationResult } from '../matching/types.ts';
+import type { CandidateProfileData } from '../profile/types.ts';
+import { DEFAULT_CANDIDATE_PROFILE } from '../profile/types.ts';
+import { getCandidateProfile } from '../profile/service.ts';
+import { calculateJobFitScore } from '../matching/engine.ts';
+import { rankJobsByFit } from '../matching/service.ts';
 
 export { formatJobDescription, cleanDescriptionExcerpt };
 
@@ -36,6 +42,7 @@ export interface DashboardJobItem {
   eligibilityReasons: string[];
   sourceName: string;
   sourceSlug: string;
+  fitEvaluation?: FitEvaluationResult;
 }
 
 export interface DashboardJobsResult {
@@ -86,8 +93,13 @@ function parseReasons(raw: string | null | undefined): string[] {
 /**
  * Retrieves paginated active jobs matching filter criteria from Neon PostgreSQL.
  * Strictly read-only; parameter-safe via Drizzle query builder.
+ * When sort === 'best_match', ranks the entire filtered catalog on the server
+ * before slicing for pagination.
  */
-export async function getDashboardJobs(options: JobFilterOptions = {}): Promise<DashboardJobsResult> {
+export async function getDashboardJobs(
+  options: JobFilterOptions = {},
+  candidateProfile?: CandidateProfileData
+): Promise<DashboardJobsResult> {
   const page = Math.max(1, Number(options.page) || 1);
   const pageSize = Math.min(50, Math.max(5, Number(options.pageSize) || 20));
   const offset = (page - 1) * pageSize;
@@ -134,7 +146,123 @@ export async function getDashboardJobs(options: JobFilterOptions = {}): Promise<
 
     const whereClause = and(...conditions);
 
-    // Order by calculation
+    // Resolve profile if needed for fit scoring
+    let profile = candidateProfile;
+
+    // --- CASE A: Server-Side "best_match" Ranking ---
+    if (options.sort === 'best_match') {
+      if (!profile) {
+        try {
+          profile = await getCandidateProfile();
+        } catch {
+          profile = DEFAULT_CANDIDATE_PROFILE;
+        }
+      }
+
+      // Fetch candidate pool matching the user's filters (bounded up to 200 for fast serverless execution)
+      const rows = await db
+        .select({
+          id: jobs.id,
+          sourceJobId: jobs.sourceJobId,
+          title: jobs.title,
+          normalizedTitle: jobs.normalizedTitle,
+          company: jobs.company,
+          location: jobs.location,
+          isRemote: jobs.isRemote,
+          jobType: jobs.jobType,
+          url: jobs.url,
+          canonicalUrl: jobs.canonicalUrl,
+          descriptionSnippet: sql<string>`substring(${jobs.description} from 1 for 1000)`,
+          salarySnippet: jobs.salarySnippet,
+          publishedAt: jobs.publishedAt,
+          discoveredAt: jobs.discoveredAt,
+          lastSeenAt: jobs.lastSeenAt,
+          eligibilityStatus: jobs.eligibilityStatus,
+          eligibilityConfidence: jobs.eligibilityConfidence,
+          eligibilityReasons: jobs.eligibilityReasons,
+          sourceName: jobSources.name,
+          sourceSlug: jobSources.slug,
+        })
+        .from(jobs)
+        .leftJoin(jobSources, eq(jobs.sourceId, jobSources.id))
+        .where(whereClause)
+        .orderBy(sql`${jobs.publishedAt} DESC NULLS LAST, ${jobs.discoveredAt} DESC`)
+        .limit(200);
+
+      // Rank across candidate pool using deterministic matching service
+      const rankedResult = rankJobsByFit(
+        rows.map((r) => ({
+          ...r,
+          description: r.descriptionSnippet,
+          eligibilityStatus: (['confirmed', 'likely', 'unknown', 'not_eligible'].includes(r.eligibilityStatus)
+            ? r.eligibilityStatus
+            : 'unknown') as DashboardJobItem['eligibilityStatus'],
+          publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
+          discoveredAt: new Date(r.discoveredAt),
+          lastSeenAt: new Date(r.lastSeenAt),
+        })),
+        profile,
+        { sort: 'best_match', page, pageSize }
+      );
+
+      // Phase 2: Fetch full description for ONLY the 20 paginated items to avoid payload bloat
+      const paginatedIds = rankedResult.rankedJobs.map((r) => r.job.id).filter(Boolean);
+      const fullDescriptionsMap = new Map<number, string>();
+
+      if (paginatedIds.length > 0) {
+        try {
+          const fullDescRows = await db
+            .select({ id: jobs.id, description: jobs.description })
+            .from(jobs)
+            .where(sql`${jobs.id} IN (${sql.join(paginatedIds.map((id) => sql`${id}`), sql`, `)})`);
+          for (const row of fullDescRows) {
+            if (row.description) {
+              fullDescriptionsMap.set(row.id, row.description);
+            }
+          }
+        } catch (descErr) {
+          console.warn('Fallback: could not fetch full descriptions for paginated items:', descErr);
+        }
+      }
+
+      // Map only the paginated 20 jobs to DashboardJobItem with full formatted descriptions
+      const mappedJobs: DashboardJobItem[] = rankedResult.rankedJobs.map(({ job: r, fitEvaluation }) => {
+        const fullDesc = fullDescriptionsMap.get(r.id) ?? r.descriptionSnippet;
+        return {
+          id: r.id,
+          sourceJobId: r.sourceJobId,
+          title: r.title,
+          company: r.company,
+          location: r.location,
+          isRemote: r.isRemote,
+          jobType: r.jobType,
+          url: r.url,
+          canonicalUrl: r.canonicalUrl,
+          description: formatJobDescription(fullDesc),
+          descriptionExcerpt: cleanDescriptionExcerpt(fullDesc, 220),
+          salarySnippet: r.salarySnippet,
+          publishedAt: r.publishedAt,
+          discoveredAt: r.discoveredAt,
+          lastSeenAt: r.lastSeenAt,
+          eligibilityStatus: r.eligibilityStatus,
+          eligibilityConfidence: r.eligibilityConfidence,
+          eligibilityReasons: parseReasons(r.eligibilityReasons),
+          sourceName: r.sourceName ?? 'External Feed',
+          sourceSlug: r.sourceSlug ?? 'unknown',
+          fitEvaluation,
+        };
+      });
+
+      return {
+        jobs: mappedJobs,
+        totalCount: rankedResult.totalCount,
+        page: rankedResult.page,
+        pageSize: rankedResult.pageSize,
+        totalPages: rankedResult.totalPages,
+      };
+    }
+
+    // --- CASE B: Standard SQL Pagination (newest, discovered, verified) ---
     let orderByClause;
     switch (options.sort) {
       case 'discovered':
@@ -190,30 +318,52 @@ export async function getDashboardJobs(options: JobFilterOptions = {}): Promise<
     const totalCount = countResult[0]?.count ?? 0;
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
-    const mappedJobs: DashboardJobItem[] = rows.map((r) => ({
-      id: r.id,
-      sourceJobId: r.sourceJobId,
-      title: r.title,
-      company: r.company,
-      location: r.location,
-      isRemote: r.isRemote,
-      jobType: r.jobType,
-      url: r.url,
-      canonicalUrl: r.canonicalUrl,
-      description: formatJobDescription(r.description),
-      descriptionExcerpt: cleanDescriptionExcerpt(r.description, 220),
-      salarySnippet: r.salarySnippet,
-      publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
-      discoveredAt: new Date(r.discoveredAt),
-      lastSeenAt: new Date(r.lastSeenAt),
-      eligibilityStatus: (['confirmed', 'likely', 'unknown', 'not_eligible'].includes(r.eligibilityStatus)
+    // Calculate fit score for the 20 paginated items if profile is available
+    const activeProfile = profile ?? DEFAULT_CANDIDATE_PROFILE;
+
+    const mappedJobs: DashboardJobItem[] = rows.map((r) => {
+      const eligibilityStatus = (['confirmed', 'likely', 'unknown', 'not_eligible'].includes(r.eligibilityStatus)
         ? r.eligibilityStatus
-        : 'unknown') as DashboardJobItem['eligibilityStatus'],
-      eligibilityConfidence: r.eligibilityConfidence,
-      eligibilityReasons: parseReasons(r.eligibilityReasons),
-      sourceName: r.sourceName ?? 'External Feed',
-      sourceSlug: r.sourceSlug ?? 'unknown',
-    }));
+        : 'unknown') as DashboardJobItem['eligibilityStatus'];
+
+      const fitEvaluation = calculateJobFitScore(
+        {
+          id: r.id,
+          title: r.title,
+          company: r.company,
+          location: r.location,
+          isRemote: r.isRemote,
+          jobType: r.jobType,
+          description: r.description,
+          eligibilityStatus,
+        },
+        activeProfile
+      );
+
+      return {
+        id: r.id,
+        sourceJobId: r.sourceJobId,
+        title: r.title,
+        company: r.company,
+        location: r.location,
+        isRemote: r.isRemote,
+        jobType: r.jobType,
+        url: r.url,
+        canonicalUrl: r.canonicalUrl,
+        description: formatJobDescription(r.description),
+        descriptionExcerpt: cleanDescriptionExcerpt(r.description, 220),
+        salarySnippet: r.salarySnippet,
+        publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
+        discoveredAt: new Date(r.discoveredAt),
+        lastSeenAt: new Date(r.lastSeenAt),
+        eligibilityStatus,
+        eligibilityConfidence: r.eligibilityConfidence,
+        eligibilityReasons: parseReasons(r.eligibilityReasons),
+        sourceName: r.sourceName ?? 'External Feed',
+        sourceSlug: r.sourceSlug ?? 'unknown',
+        fitEvaluation,
+      };
+    });
 
     return {
       jobs: mappedJobs,

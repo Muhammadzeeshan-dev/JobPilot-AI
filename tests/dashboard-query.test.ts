@@ -59,3 +59,17 @@ test('Dashboard Query: Page number and pageSize are safely bounded', async () =>
     process.env.DATABASE_URL = originalUrl;
   }
 });
+
+test('Dashboard Query: getDashboardJobs safely handles best_match sort when database is unconfigured', async () => {
+  const originalUrl = process.env.DATABASE_URL;
+  try {
+    delete process.env.DATABASE_URL;
+
+    const result = await getDashboardJobs({ sort: 'best_match', page: 1, pageSize: 20 });
+    assert.equal(result.jobs.length, 0);
+    assert.equal(result.totalCount, 0);
+    assert.ok(result.error);
+  } finally {
+    process.env.DATABASE_URL = originalUrl;
+  }
+});

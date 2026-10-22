@@ -127,6 +127,7 @@ export function DashboardFilters({ sources }: DashboardFiltersProps) {
           onChange={(e) => updateParam('sort', e.target.value)}
         >
           <option value="newest">Sort: Newest Published</option>
+          <option value="best_match">Sort: Best Match</option>
           <option value="discovered">Sort: Recently Discovered</option>
           <option value="verified">Sort: Recently Verified</option>
         </select>

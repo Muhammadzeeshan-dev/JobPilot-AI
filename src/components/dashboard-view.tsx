@@ -78,29 +78,33 @@ export function DashboardView({
     return map;
   }, [applications]);
 
-  // Compute explainable fit score for each job dynamically based on active profile
+  // Consume server-calculated fit evaluation directly, or re-evaluate live if profile was edited in modal
   const fitEvaluations = useMemo(() => {
     const map = new Map<number, ReturnType<typeof calculateJobFitScore>>();
     for (const job of jobsResult.jobs) {
-      map.set(
-        job.id,
-        calculateJobFitScore(
-          {
-            id: job.id,
-            title: job.title,
-            company: job.company,
-            location: job.location,
-            isRemote: job.isRemote,
-            jobType: job.jobType,
-            description: job.description || job.descriptionExcerpt,
-            eligibilityStatus: job.eligibilityStatus as any,
-          },
-          profile
-        )
-      );
+      if (job.fitEvaluation && profile === initialProfile) {
+        map.set(job.id, job.fitEvaluation);
+      } else {
+        map.set(
+          job.id,
+          calculateJobFitScore(
+            {
+              id: job.id,
+              title: job.title,
+              company: job.company,
+              location: job.location,
+              isRemote: job.isRemote,
+              jobType: job.jobType,
+              description: job.description || job.descriptionExcerpt,
+              eligibilityStatus: job.eligibilityStatus as any,
+            },
+            profile
+          )
+        );
+      }
     }
     return map;
-  }, [jobsResult.jobs, profile]);
+  }, [jobsResult.jobs, profile, initialProfile]);
 
   const handleQuickSave = async (jobId: number) => {
     try {
