@@ -17,6 +17,7 @@ export interface JobFilterOptions {
   remote?: string;
   eligibility?: string;
   sort?: string;
+  minFit?: string | number;
   page?: number;
   pageSize?: number;
 }
@@ -149,8 +150,12 @@ export async function getDashboardJobs(
     // Resolve profile if needed for fit scoring
     let profile = candidateProfile;
 
-    // --- CASE A: Server-Side "best_match" Ranking ---
-    if (options.sort === 'best_match') {
+    // Parse minimum fit threshold if specified (e.g. 70, 80, 90)
+    const minFitNum = typeof options.minFit === 'string' ? parseInt(options.minFit, 10) : Number(options.minFit);
+    const minFit = !Number.isNaN(minFitNum) && minFitNum > 0 ? minFitNum : undefined;
+
+    // --- CASE A: Server-Side Fit-Driven Processing (Best Match or Min-Fit Threshold) ---
+    if (options.sort === 'best_match' || (minFit !== undefined && minFit > 0)) {
       if (!profile) {
         try {
           profile = await getCandidateProfile();
@@ -189,7 +194,7 @@ export async function getDashboardJobs(
         .orderBy(sql`${jobs.publishedAt} DESC NULLS LAST, ${jobs.discoveredAt} DESC`)
         .limit(200);
 
-      // Rank across candidate pool using deterministic matching service
+      // Rank and/or filter across candidate pool using deterministic matching service
       const rankedResult = rankJobsByFit(
         rows.map((r) => ({
           ...r,
@@ -202,7 +207,7 @@ export async function getDashboardJobs(
           lastSeenAt: new Date(r.lastSeenAt),
         })),
         profile,
-        { sort: 'best_match', page, pageSize }
+        { sort: options.sort, minFit, page, pageSize }
       );
 
       // Phase 2: Fetch full description for ONLY the 20 paginated items to avoid payload bloat

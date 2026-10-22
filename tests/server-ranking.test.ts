@@ -274,3 +274,75 @@ test('Server Ranking: Data contract guarantees bounded pagination without catalo
   });
   assert.equal(page6.rankedJobs.length, 0, 'Out of bounds page returns 0 jobs without error');
 });
+
+test('Server Ranking: Filters jobs by minimum fit threshold (70%+, 80%+, 90%+) server-side', () => {
+  const candidate: CandidateProfileData = {
+    ...DEFAULT_CANDIDATE_PROFILE,
+    skills: ['React', 'TypeScript', 'Next.js', 'Node.js', 'PostgreSQL'],
+    preferredRoles: ['React Developer'],
+    remotePreference: 'remote_only',
+    experienceYears: 5,
+  };
+
+  // Job 1: 90%+ fit (all matching skills, preferred role, confirmed, 100% remote)
+  const jobHigh = {
+    id: 1,
+    title: 'Senior React Developer',
+    company: 'Apex AI',
+    isRemote: true,
+    description: 'We need React, TypeScript, Next.js, Node.js, and PostgreSQL.',
+    eligibilityStatus: 'confirmed' as const,
+    publishedAt: new Date('2026-10-20T10:00:00Z'),
+  };
+
+  // Job 2: ~75% fit (partial role, 3/5 skills, confirmed, remote)
+  const jobMedium = {
+    id: 2,
+    title: 'Full Stack Web Developer',
+    company: 'Medium Co',
+    isRemote: true,
+    description: 'React, TypeScript, Python.',
+    eligibilityStatus: 'confirmed' as const,
+    publishedAt: new Date('2026-10-20T11:00:00Z'),
+  };
+
+  // Job 3: ~50% fit (unrelated title, 1 skill, unknown eligibility)
+  const jobLow = {
+    id: 3,
+    title: 'Data Analyst',
+    company: 'Low Corp',
+    isRemote: false,
+    description: 'Excel, SQL, and React.',
+    eligibilityStatus: 'unknown' as const,
+    publishedAt: new Date('2026-10-20T12:00:00Z'),
+  };
+
+  const catalog = [jobHigh, jobMedium, jobLow];
+
+  // 1. All Matches (no minFit filter)
+  const resAll = rankJobsByFit(catalog, candidate, { sort: 'best_match' });
+  assert.equal(resAll.rankedJobs.length, 3);
+  assert.equal(resAll.totalCount, 3);
+
+  // 2. 70%+ Filter: jobHigh (96%) and jobMedium (85%) qualify, jobLow (~48%) excluded
+  const res70 = rankJobsByFit(catalog, candidate, { sort: 'best_match', minFit: 70 });
+  assert.equal(res70.rankedJobs.length, 2);
+  assert.ok(res70.rankedJobs.every((j) => j.fitEvaluation.overallScore >= 70));
+  assert.ok(!res70.rankedJobs.some((j) => j.job.id === 3), 'Job 3 (low fit) must be excluded under 70%+ filter');
+
+  // 3. 80%+ Filter: jobHigh (96%) and jobMedium (85%) qualify
+  const res80 = rankJobsByFit(catalog, candidate, { sort: 'best_match', minFit: 80 });
+  assert.equal(res80.rankedJobs.length, 2);
+  assert.ok(res80.rankedJobs.every((j) => j.fitEvaluation.overallScore >= 80));
+
+  // 4. 90%+ Filter: only jobHigh (96%) qualifies
+  const res90 = rankJobsByFit(catalog, candidate, { sort: 'best_match', minFit: 90 });
+  assert.equal(res90.rankedJobs.length, 1);
+  assert.equal(res90.rankedJobs[0].job.id, 1);
+  assert.ok(res90.rankedJobs[0].fitEvaluation.overallScore >= 90);
+
+  // 5. 98%+ Filter: threshold higher than all jobs returns 0 gracefully
+  const res98 = rankJobsByFit(catalog, candidate, { sort: 'best_match', minFit: 98 });
+  assert.equal(res98.rankedJobs.length, 0);
+  assert.equal(res98.totalCount, 0);
+});

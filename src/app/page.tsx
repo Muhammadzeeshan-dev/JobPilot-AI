@@ -11,6 +11,7 @@ interface PageProps {
     remote?: string;
     eligibility?: string;
     sort?: string;
+    minFit?: string;
     page?: string;
   }>;
 }
@@ -32,6 +33,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         remote: params.remote,
         eligibility: params.eligibility,
         sort: params.sort,
+        minFit: params.minFit,
         page: params.page ? parseInt(params.page, 10) : 1,
         pageSize: 20,
       },

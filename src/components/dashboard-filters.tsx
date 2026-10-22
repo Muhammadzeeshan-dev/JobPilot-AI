@@ -19,6 +19,7 @@ export function DashboardFilters({ sources }: DashboardFiltersProps) {
   const currentRemote = searchParams.get('remote') ?? 'all';
   const currentEligibility = searchParams.get('eligibility') ?? 'all';
   const currentSort = searchParams.get('sort') ?? 'newest';
+  const currentMinFit = searchParams.get('minFit') ?? 'all';
 
   const [searchTerm, setSearchTerm] = useState(currentQ);
 
@@ -59,6 +60,7 @@ export function DashboardFilters({ sources }: DashboardFiltersProps) {
       currentSource !== 'all' ||
       currentRemote !== 'all' ||
       currentEligibility !== 'all' ||
+      currentMinFit !== 'all' ||
       currentSort !== 'newest'
   );
 
@@ -117,6 +119,19 @@ export function DashboardFilters({ sources }: DashboardFiltersProps) {
           <option value="likely">Likely Global Remote</option>
           <option value="unknown">Unknown Policy</option>
           <option value="not_eligible">Not Eligible / Geogated</option>
+        </select>
+
+        {/* Match Fit Score Filter */}
+        <select
+          className="filter-select"
+          aria-label="Filter by Minimum Fit"
+          value={currentMinFit}
+          onChange={(e) => updateParam('minFit', e.target.value)}
+        >
+          <option value="all">All Matches</option>
+          <option value="70">70%+ Fit</option>
+          <option value="80">80%+ Fit</option>
+          <option value="90">90%+ Fit</option>
         </select>
 
         {/* Sort Selector */}

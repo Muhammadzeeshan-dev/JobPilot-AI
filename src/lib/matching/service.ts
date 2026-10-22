@@ -12,6 +12,7 @@ export interface JobWithFitEvaluation<T extends JobForFitEvaluation = JobForFitE
 
 export interface MatchingRankingOptions {
   sort?: string;
+  minFit?: number;
   page?: number;
   pageSize?: number;
 }
@@ -78,7 +79,7 @@ export function compareJobsForBestMatch<
 /**
  * Server-side matching & ranking service.
  * Evaluates a collection of candidate jobs against a candidate profile,
- * applies deterministic ranking when sort === 'best_match',
+ * applies fit filtering and deterministic ranking when requested,
  * and returns paginated, explainable results without leaking full catalog to browser.
  */
 export function rankJobsByFit<
@@ -92,11 +93,17 @@ export function rankJobsByFit<
   const pageSize = Math.min(50, Math.max(5, Number(options.pageSize) || 20));
 
   // 1. Calculate fit evaluation for all matching candidate jobs
-  const evaluated: JobWithFitEvaluation<T>[] = jobs.map((job) =>
+  let evaluated: JobWithFitEvaluation<T>[] = jobs.map((job) =>
     evaluateJobCandidateFit(job, profile)
   );
 
-  // 2. Sort if best_match is requested
+  // 2. Filter by minimum fit threshold if specified
+  if (typeof options.minFit === 'number' && options.minFit > 0) {
+    const threshold = options.minFit;
+    evaluated = evaluated.filter((item) => item.fitEvaluation.overallScore >= threshold);
+  }
+
+  // 3. Sort if best_match is requested
   if (options.sort === 'best_match') {
     evaluated.sort(compareJobsForBestMatch);
   }

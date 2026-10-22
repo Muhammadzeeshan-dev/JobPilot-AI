@@ -9,6 +9,7 @@ import {
   extractSkillsFromText,
   normalizeCandidateSkills,
   CANONICAL_SKILLS,
+  SKILL_CLUSTERS,
 } from './keywords.ts';
 
 // Backward compatibility alias
@@ -50,14 +51,28 @@ export function calculateJobFitScore(
   }
 
   const matchedSkills: string[] = [];
+  const partialSkills: string[] = [];
   const missingSkills: string[] = [];
 
   if (jobMentionedSkills.length > 0) {
     for (const skill of jobMentionedSkills) {
-      if (candidateSkillsSet.has(skill.toLowerCase())) {
+      const skillLower = skill.toLowerCase();
+      if (candidateSkillsSet.has(skillLower)) {
         matchedSkills.push(skill);
       } else {
+        // Not present in candidate profile: track as missing
         missingSkills.push(skill);
+
+        // Check semantic cluster overlap for partial/transferable skill
+        for (const [, clusterMembers] of Object.entries(SKILL_CLUSTERS)) {
+          if (clusterMembers.includes(skillLower)) {
+            const hasClusterMatch = clusterMembers.some((m) => candidateSkillsSet.has(m));
+            if (hasClusterMatch) {
+              partialSkills.push(skill);
+              break;
+            }
+          }
+        }
       }
     }
   }
@@ -72,14 +87,22 @@ export function calculateJobFitScore(
       message: 'Job posting did not specify explicit technical keywords.',
     });
   } else {
-    const matchRatio = matchedSkills.length / jobMentionedSkills.length;
-    skillScore = Math.min(100, Math.round(matchRatio * 100));
+    const matchPoints = matchedSkills.length * 1.0 + partialSkills.length * 0.4;
+    skillScore = Math.min(100, Math.round((matchPoints / jobMentionedSkills.length) * 100));
 
     if (matchedSkills.length > 0) {
       reasons.push({
         type: 'match',
         category: 'skill',
-        message: `Matched ${matchedSkills.length} of ${jobMentionedSkills.length} detected skills: ${matchedSkills.slice(0, 5).join(', ')}${matchedSkills.length > 5 ? '...' : ''}.`,
+        message: `Matched ${matchedSkills.length} of ${jobMentionedSkills.length} required skills: ${matchedSkills.slice(0, 5).join(', ')}${matchedSkills.length > 5 ? '...' : ''}.`,
+      });
+    }
+
+    if (partialSkills.length > 0) {
+      reasons.push({
+        type: 'partial',
+        category: 'skill',
+        message: `Related cluster skill experience: ${partialSkills.slice(0, 4).join(', ')}${partialSkills.length > 4 ? '...' : ''}.`,
       });
     }
 
@@ -233,6 +256,7 @@ export function calculateJobFitScore(
     remoteScore,
     eligibilityScore,
     matchedSkills,
+    partialSkills,
     missingSkills,
     reasons,
     warnings,

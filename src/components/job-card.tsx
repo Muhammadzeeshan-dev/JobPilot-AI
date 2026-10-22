@@ -155,6 +155,28 @@ export function JobCard({
         <p className="job-description-excerpt">{job.descriptionExcerpt}</p>
       )}
 
+      {/* Fit Explanation Highlights */}
+      {fitEvaluation && (fitEvaluation.matchedSkills.length > 0 || fitEvaluation.partialSkills.length > 0 || fitEvaluation.missingSkills.length > 0) && (
+        <div className="job-fit-summary-row" aria-label="Why this job matches me">
+          <span className="fit-summary-label">Match Highlights:</span>
+          {fitEvaluation.matchedSkills.slice(0, 3).map((skill) => (
+            <span key={skill} className="fit-pill matched" title="Direct match from your profile">
+              ✓ {skill}
+            </span>
+          ))}
+          {fitEvaluation.partialSkills.slice(0, 2).map((skill) => (
+            <span key={skill} className="fit-pill partial" title="Related cluster experience in profile">
+              ~ {skill}
+            </span>
+          ))}
+          {fitEvaluation.missingSkills.slice(0, 2).map((skill) => (
+            <span key={skill} className="fit-pill missing" title="Mentioned in listing, missing in profile">
+              ⚠ {skill}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Eligibility Explanation Notes if present */}
       {job.eligibilityReasons.length > 0 && (
         <div

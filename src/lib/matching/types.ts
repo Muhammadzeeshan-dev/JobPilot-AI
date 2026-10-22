@@ -14,6 +14,7 @@ export interface FitEvaluationResult {
   remoteScore: number;
   eligibilityScore: number;
   matchedSkills: string[];
+  partialSkills: string[];
   missingSkills: string[];
   reasons: FitReason[];
   warnings: string[];

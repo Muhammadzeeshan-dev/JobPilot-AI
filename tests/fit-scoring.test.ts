@@ -157,3 +157,90 @@ test('Fit Scoring: Alias evaluateJobFit produces identical results to calculateJ
 
   assert.deepEqual(r1, r2);
 });
+
+test('Fit Scoring: Distinguishes exact matched skills, partial cluster skills, and missing skills', () => {
+  const candidate: CandidateProfileData = {
+    ...DEFAULT_CANDIDATE_PROFILE,
+    skills: ['React', 'TypeScript', 'PostgreSQL'],
+    preferredRoles: ['Frontend Engineer'],
+    remotePreference: 'remote_only',
+  };
+
+  const job = {
+    title: 'Full Stack Engineer',
+    company: 'NextGen',
+    isRemote: true,
+    description: 'Stack: React, TypeScript, MySQL, Python, and Redis.',
+    eligibilityStatus: 'confirmed' as const,
+  };
+
+  const result = calculateJobFitScore(job, candidate);
+
+  // 1. Exact skills
+  assert.ok(result.matchedSkills.includes('React'), 'React must be an exact match');
+  assert.ok(result.matchedSkills.includes('TypeScript'), 'TypeScript must be an exact match');
+  assert.equal(result.matchedSkills.length, 2);
+
+  // 2. Partial / related cluster skills
+  assert.ok(result.partialSkills.includes('MySQL'), 'MySQL must be identified as related via sql cluster');
+  assert.ok(!result.matchedSkills.includes('MySQL'), 'Partial skill must NEVER be converted to an exact match');
+
+  // 3. Missing skills (skills not present in candidate profile)
+  assert.ok(result.missingSkills.includes('MySQL'), 'MySQL is missing from candidate profile');
+  assert.ok(result.missingSkills.includes('Python'), 'Python is missing from candidate profile');
+  assert.ok(result.missingSkills.includes('Redis'), 'Redis is missing from candidate profile');
+
+  // 4. Completely missing skills (neither exact nor related)
+  const completelyMissing = result.missingSkills.filter((s) => !result.partialSkills.includes(s));
+  assert.ok(completelyMissing.includes('Python'));
+  assert.ok(completelyMissing.includes('Redis'));
+  assert.ok(!completelyMissing.includes('MySQL'), 'MySQL has related cluster experience, so not completely missing');
+
+  // 5. Strict safety - exact matches are never in missing/partial, partial never in matched
+  for (const skill of result.matchedSkills) {
+    assert.ok(!result.partialSkills.includes(skill), `${skill} cannot be both matched and partial`);
+    assert.ok(!result.missingSkills.includes(skill), `${skill} cannot be both matched and missing`);
+  }
+  for (const skill of result.partialSkills) {
+    assert.ok(!result.matchedSkills.includes(skill), `${skill} cannot be both partial and matched`);
+  }
+
+  // 6. Reasons distinction
+  assert.ok(result.reasons.some((r) => r.type === 'match' && r.category === 'skill'));
+  assert.ok(result.reasons.some((r) => r.type === 'partial' && r.category === 'skill'));
+  assert.ok(result.warnings.some((w) => w.includes('Python') || w.includes('Redis')));
+});
+
+test('Fit Scoring: Transparent reason generation for role, remote, and eligibility without false claims', () => {
+  const candidate: CandidateProfileData = {
+    ...DEFAULT_CANDIDATE_PROFILE,
+    skills: ['JavaScript'],
+    preferredRoles: ['Frontend Developer'],
+    remotePreference: 'remote_only',
+  };
+
+  // Job with mismatch on role (Accountant), remote (on-site), and unknown eligibility
+  const nonMatchingJob = {
+    title: 'Senior Accountant',
+    company: 'FinAudit LLC',
+    location: 'Chicago, IL',
+    isRemote: false,
+    description: 'Corporate tax and bookkeeping vacancy.',
+    eligibilityStatus: 'unknown' as const,
+  };
+
+  const result = calculateJobFitScore(nonMatchingJob, candidate);
+
+  // Never claims eligibility when unknown
+  assert.equal(result.eligibilityScore, 50);
+  assert.ok(result.reasons.some((r) => r.type === 'unknown' && r.category === 'eligibility'));
+  assert.ok(result.warnings.some((w) => w.includes('Verify exact international contracting')));
+
+  // Role mismatch
+  assert.ok(result.reasons.some((r) => r.type === 'mismatch' && r.category === 'role'));
+
+  // Remote mismatch
+  assert.equal(result.remoteScore, 10);
+  assert.ok(result.reasons.some((r) => r.type === 'mismatch' && r.category === 'remote'));
+  assert.ok(result.warnings.some((w) => w.includes('Workplace model may require local presence')));
+});

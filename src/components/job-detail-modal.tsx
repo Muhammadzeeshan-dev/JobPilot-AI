@@ -286,6 +286,32 @@ export function JobDetailModal({
             </div>
           </div>
 
+          {/* Technical Skill Alignment Chips */}
+          {(fitEvaluation.matchedSkills.length > 0 || fitEvaluation.partialSkills.length > 0 || fitEvaluation.missingSkills.length > 0) && (
+            <div style={{ marginBottom: 16 }}>
+              <h5 style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                Technical Skill Alignment:
+              </h5>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {fitEvaluation.matchedSkills.map((s) => (
+                  <span key={s} className="fit-pill matched" title="Exact Match in Profile">
+                    ✓ {s} (Exact Match)
+                  </span>
+                ))}
+                {fitEvaluation.partialSkills.map((s) => (
+                  <span key={s} className="fit-pill partial" title="Transferable / Related Cluster Experience">
+                    ~ {s} (Related Cluster)
+                  </span>
+                ))}
+                {fitEvaluation.missingSkills.map((s) => (
+                  <span key={s} className="fit-pill missing" title="Mentioned in Posting, Not in Profile">
+                    ⚠ {s} (Missing)
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Fit Reasons Breakdown */}
           {fitEvaluation.reasons.length > 0 && (
             <div>

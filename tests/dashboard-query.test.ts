@@ -73,3 +73,17 @@ test('Dashboard Query: getDashboardJobs safely handles best_match sort when data
     process.env.DATABASE_URL = originalUrl;
   }
 });
+
+test('Dashboard Query: getDashboardJobs safely handles minFit filter when database is unconfigured', async () => {
+  const originalUrl = process.env.DATABASE_URL;
+  try {
+    delete process.env.DATABASE_URL;
+
+    const result = await getDashboardJobs({ minFit: 80, page: 1, pageSize: 20 });
+    assert.equal(result.jobs.length, 0);
+    assert.equal(result.totalCount, 0);
+    assert.ok(result.error);
+  } finally {
+    process.env.DATABASE_URL = originalUrl;
+  }
+});
