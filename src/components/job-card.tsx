@@ -24,6 +24,7 @@ interface JobCardProps {
   application?: ApplicationWithJob | null;
   onInspect?: (job: DashboardJobItem) => void;
   onQuickSave?: (jobId: number) => void;
+  onPrepareApplication?: (job: DashboardJobItem) => void;
 }
 
 export function JobCard({
@@ -32,6 +33,7 @@ export function JobCard({
   application,
   onInspect,
   onQuickSave,
+  onPrepareApplication,
 }: JobCardProps) {
   // Format published date honestly
   const formatPublishedDate = (date: Date | null) => {
@@ -215,6 +217,18 @@ export function JobCard({
           >
             <span>Inspect & Fit</span>
             <ChevronRight size={13} />
+          </button>
+
+          {/* Prepare Application Button (Phase 5) */}
+          <button
+            type="button"
+            className="btn-secondary btn-action-sm"
+            style={{ color: 'var(--accent-violet)', borderColor: 'rgba(129, 140, 248, 0.35)' }}
+            onClick={() => onPrepareApplication?.(job)}
+            title="Prepare tailored cover letter and resume alignment"
+          >
+            <Sparkles size={13} />
+            <span>Prepare Application</span>
           </button>
 
           {/* Direct External Link */}

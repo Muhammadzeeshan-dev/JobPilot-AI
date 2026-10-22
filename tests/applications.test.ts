@@ -6,8 +6,8 @@ import {
 } from '../src/lib/applications/types.ts';
 import { applications } from '../src/lib/db/schema.ts';
 
-test('Application Tracking: Validates all six official application lifecycle states', () => {
-  const expected = ['saved', 'reviewed', 'applied', 'interviewing', 'rejected', 'offered'] as const;
+test('Application Tracking: Validates all seven official application lifecycle states including materials_ready', () => {
+  const expected = ['saved', 'reviewed', 'materials_ready', 'applied', 'interviewing', 'rejected', 'offered'] as const;
 
   for (const status of expected) {
     assert.ok(

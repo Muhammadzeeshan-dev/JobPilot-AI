@@ -1,6 +1,7 @@
 export type ApplicationStatus =
   | 'saved'
   | 'reviewed'
+  | 'materials_ready'
   | 'applied'
   | 'interviewing'
   | 'rejected'
@@ -9,6 +10,7 @@ export type ApplicationStatus =
 export const VALID_APPLICATION_STATUSES: readonly ApplicationStatus[] = [
   'saved',
   'reviewed',
+  'materials_ready',
   'applied',
   'interviewing',
   'rejected',
@@ -22,15 +24,24 @@ export function isValidApplicationStatus(status: unknown): status is Application
 export interface ApplicationWithJob {
   id: number;
   jobId: number | null;
+  candidateProfileId?: number | null;
   company: string;
   role: string;
   status: ApplicationStatus;
   appliedAt: Date | null;
   reviewedAt: Date | null;
+  materialsGeneratedAt?: Date | null;
+  materialsApprovedAt?: Date | null;
+  exportedAt?: Date | null;
   deadline: Date | null;
   notes: string | null;
   resumeRef: string | null;
   coverLetterRef: string | null;
+  generatedCoverLetter?: string | null;
+  userEditedCoverLetter?: string | null;
+  generatedResumeAlignment?: string | null;
+  generatedKeywords?: string | null;
+  missingSkills?: string | null;
   portalUrl: string | null;
   requiresHumanReview: boolean;
   createdAt: Date;
@@ -57,11 +68,20 @@ export interface SaveJobInput {
 
 export interface UpdateApplicationInput {
   id?: number;
+  candidateProfileId?: number | null;
   status?: ApplicationStatus;
   notes?: string;
   appliedAt?: string | Date | null;
   reviewedAt?: string | Date | null;
+  materialsGeneratedAt?: string | Date | null;
+  materialsApprovedAt?: string | Date | null;
+  exportedAt?: string | Date | null;
   resumeRef?: string;
   coverLetterRef?: string;
+  generatedCoverLetter?: string | null;
+  userEditedCoverLetter?: string | null;
+  generatedResumeAlignment?: string | null;
+  generatedKeywords?: string | null;
+  missingSkills?: string | null;
   portalUrl?: string;
 }

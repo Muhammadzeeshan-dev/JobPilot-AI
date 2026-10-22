@@ -20,15 +20,24 @@ export async function getApplications(statusFilter?: ApplicationStatus): Promise
       .select({
         id: applications.id,
         jobId: applications.jobId,
+        candidateProfileId: applications.candidateProfileId,
         company: applications.company,
         role: applications.role,
         status: applications.status,
         appliedAt: applications.appliedAt,
         reviewedAt: applications.reviewedAt,
+        materialsGeneratedAt: applications.materialsGeneratedAt,
+        materialsApprovedAt: applications.materialsApprovedAt,
+        exportedAt: applications.exportedAt,
         deadline: applications.deadline,
         notes: applications.notes,
         resumeRef: applications.resumeRef,
         coverLetterRef: applications.coverLetterRef,
+        generatedCoverLetter: applications.generatedCoverLetter,
+        userEditedCoverLetter: applications.userEditedCoverLetter,
+        generatedResumeAlignment: applications.generatedResumeAlignment,
+        generatedKeywords: applications.generatedKeywords,
+        missingSkills: applications.missingSkills,
         portalUrl: applications.portalUrl,
         requiresHumanReview: applications.requiresHumanReview,
         createdAt: applications.createdAt,
@@ -90,15 +99,24 @@ export async function getApplicationByJobId(jobId: number): Promise<ApplicationW
       .select({
         id: applications.id,
         jobId: applications.jobId,
+        candidateProfileId: applications.candidateProfileId,
         company: applications.company,
         role: applications.role,
         status: applications.status,
         appliedAt: applications.appliedAt,
         reviewedAt: applications.reviewedAt,
+        materialsGeneratedAt: applications.materialsGeneratedAt,
+        materialsApprovedAt: applications.materialsApprovedAt,
+        exportedAt: applications.exportedAt,
         deadline: applications.deadline,
         notes: applications.notes,
         resumeRef: applications.resumeRef,
         coverLetterRef: applications.coverLetterRef,
+        generatedCoverLetter: applications.generatedCoverLetter,
+        userEditedCoverLetter: applications.userEditedCoverLetter,
+        generatedResumeAlignment: applications.generatedResumeAlignment,
+        generatedKeywords: applications.generatedKeywords,
+        missingSkills: applications.missingSkills,
         portalUrl: applications.portalUrl,
         requiresHumanReview: applications.requiresHumanReview,
         createdAt: applications.createdAt,
@@ -200,8 +218,8 @@ export async function saveJob(input: SaveJobInput): Promise<ApplicationWithJob> 
 }
 
 /**
- * Updates an application's lifecycle status, notes, dates, or resume/cover letter refs.
- * Rejects invalid statuses and automatically records reviewedAt / appliedAt timestamps.
+ * Updates an application's lifecycle status, notes, dates, or tailored materials.
+ * Rejects invalid statuses and automatically records reviewedAt / appliedAt / materialsApprovedAt timestamps.
  */
 export async function updateApplication(
   id: number,
@@ -211,7 +229,9 @@ export async function updateApplication(
 
   // Validate status if provided
   if (updates.status !== undefined && !isValidApplicationStatus(updates.status)) {
-    throw new Error(`Invalid application status: '${updates.status}'. Must be one of: saved, reviewed, applied, interviewing, rejected, offered`);
+    throw new Error(
+      `Invalid application status: '${updates.status}'. Must be one of: saved, reviewed, materials_ready, applied, interviewing, rejected, offered`
+    );
   }
 
   // Fetch current record
@@ -230,6 +250,7 @@ export async function updateApplication(
   // Handle timestamp updates based on status transitions
   let appliedAt = current.appliedAt;
   let reviewedAt = current.reviewedAt;
+  let materialsApprovedAt = current.materialsApprovedAt;
 
   if (updates.appliedAt !== undefined) {
     appliedAt = updates.appliedAt ? new Date(updates.appliedAt) : null;
@@ -243,15 +264,43 @@ export async function updateApplication(
     reviewedAt = new Date();
   }
 
+  if (updates.materialsApprovedAt !== undefined) {
+    materialsApprovedAt = updates.materialsApprovedAt ? new Date(updates.materialsApprovedAt) : null;
+  } else if (updates.status === 'materials_ready' && !materialsApprovedAt) {
+    materialsApprovedAt = new Date();
+  }
+
   const updatedRows = await db
     .update(applications)
     .set({
       status: updates.status ?? current.status,
       notes: updates.notes !== undefined ? updates.notes : current.notes,
+      candidateProfileId:
+        updates.candidateProfileId !== undefined ? updates.candidateProfileId : current.candidateProfileId,
       appliedAt,
       reviewedAt,
+      materialsApprovedAt,
+      materialsGeneratedAt:
+        updates.materialsGeneratedAt !== undefined
+          ? updates.materialsGeneratedAt ? new Date(updates.materialsGeneratedAt) : null
+          : current.materialsGeneratedAt,
+      exportedAt:
+        updates.exportedAt !== undefined
+          ? updates.exportedAt ? new Date(updates.exportedAt) : null
+          : current.exportedAt,
       resumeRef: updates.resumeRef !== undefined ? updates.resumeRef : current.resumeRef,
       coverLetterRef: updates.coverLetterRef !== undefined ? updates.coverLetterRef : current.coverLetterRef,
+      generatedCoverLetter:
+        updates.generatedCoverLetter !== undefined ? updates.generatedCoverLetter : current.generatedCoverLetter,
+      userEditedCoverLetter:
+        updates.userEditedCoverLetter !== undefined ? updates.userEditedCoverLetter : current.userEditedCoverLetter,
+      generatedResumeAlignment:
+        updates.generatedResumeAlignment !== undefined
+          ? updates.generatedResumeAlignment
+          : current.generatedResumeAlignment,
+      generatedKeywords:
+        updates.generatedKeywords !== undefined ? updates.generatedKeywords : current.generatedKeywords,
+      missingSkills: updates.missingSkills !== undefined ? updates.missingSkills : current.missingSkills,
       portalUrl: updates.portalUrl !== undefined ? updates.portalUrl : current.portalUrl,
       updatedAt: sql`now()`,
     })

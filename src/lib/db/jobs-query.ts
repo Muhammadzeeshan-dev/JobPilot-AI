@@ -341,3 +341,75 @@ export async function getDashboardStats(): Promise<DashboardStatsResult> {
     };
   }
 }
+
+export interface CompleteJobDetails extends DashboardJobItem {
+  description: string | null;
+}
+
+/**
+ * Retrieves complete job details by ID, including the un-truncated full description
+ * for application tailoring and inspection.
+ */
+export async function getJobDetailsById(id: number): Promise<CompleteJobDetails | null> {
+  try {
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: jobs.id,
+        sourceJobId: jobs.sourceJobId,
+        title: jobs.title,
+        company: jobs.company,
+        location: jobs.location,
+        isRemote: jobs.isRemote,
+        jobType: jobs.jobType,
+        url: jobs.url,
+        canonicalUrl: jobs.canonicalUrl,
+        description: jobs.description,
+        descriptionExcerpt: sql<string>`left(${jobs.description}, 220)`,
+        salarySnippet: jobs.salarySnippet,
+        publishedAt: jobs.publishedAt,
+        discoveredAt: jobs.discoveredAt,
+        lastSeenAt: jobs.lastSeenAt,
+        eligibilityStatus: jobs.eligibilityStatus,
+        eligibilityConfidence: jobs.eligibilityConfidence,
+        eligibilityReasons: jobs.eligibilityReasons,
+        sourceName: jobSources.name,
+        sourceSlug: jobSources.slug,
+      })
+      .from(jobs)
+      .innerJoin(jobSources, eq(jobs.sourceId, jobSources.id))
+      .where(eq(jobs.id, id))
+      .limit(1);
+
+    if (rows.length === 0) return null;
+    const r = rows[0];
+
+    return {
+      id: r.id,
+      sourceJobId: r.sourceJobId,
+      title: r.title,
+      company: r.company,
+      location: r.location,
+      isRemote: r.isRemote,
+      jobType: r.jobType,
+      url: r.url,
+      canonicalUrl: r.canonicalUrl,
+      description: r.description,
+      descriptionExcerpt: cleanDescriptionExcerpt(r.description, 220),
+      salarySnippet: r.salarySnippet,
+      publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
+      discoveredAt: new Date(r.discoveredAt),
+      lastSeenAt: new Date(r.lastSeenAt),
+      eligibilityStatus: (['confirmed', 'likely', 'unknown', 'not_eligible'].includes(r.eligibilityStatus)
+        ? r.eligibilityStatus
+        : 'unknown') as DashboardJobItem['eligibilityStatus'],
+      eligibilityConfidence: r.eligibilityConfidence,
+      eligibilityReasons: parseReasons(r.eligibilityReasons),
+      sourceName: r.sourceName,
+      sourceSlug: r.sourceSlug,
+    };
+  } catch (err) {
+    console.error(`getJobDetailsById query error for ID ${id}:`, err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}

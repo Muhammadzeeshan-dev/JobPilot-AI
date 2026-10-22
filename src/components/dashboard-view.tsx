@@ -22,6 +22,8 @@ import { Pagination } from './pagination';
 import { JobDetailModal } from './job-detail-modal';
 import { ProfileModal } from './profile-modal';
 import { ApplicationsDrawer } from './applications-drawer';
+import { TailoredMaterialsModal } from './tailored-materials-modal';
+import { generateTailoredMaterialsAction, type GenerateMaterialsResponse } from '@/app/actions/tailoring';
 
 interface DashboardViewProps {
   stats: DashboardStatsResult;
@@ -41,6 +43,24 @@ export function DashboardView({
   const [selectedJob, setSelectedJob] = useState<DashboardJobItem | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isApplicationsOpen, setIsApplicationsOpen] = useState(false);
+  const [tailoringData, setTailoringData] = useState<GenerateMaterialsResponse | null>(null);
+  const [isTailoringLoading, setIsTailoringLoading] = useState(false);
+
+  const handlePrepareApplication = async (job: DashboardJobItem) => {
+    setIsTailoringLoading(true);
+    try {
+      const res = await generateTailoredMaterialsAction(job.id);
+      if (res.success && res.data) {
+        setTailoringData(res.data);
+      } else {
+        alert(res.error || 'Failed to prepare tailored materials.');
+      }
+    } catch {
+      alert('Network error preparing tailored materials.');
+    } finally {
+      setIsTailoringLoading(false);
+    }
+  };
 
   // Map of jobId -> Application for O(1) card lookups
   const applicationsMap = useMemo(() => {
@@ -212,6 +232,7 @@ export function DashboardView({
                   application={applicationsMap.get(job.id) || null}
                   onInspect={(j) => setSelectedJob(j)}
                   onQuickSave={handleQuickSave}
+                  onPrepareApplication={handlePrepareApplication}
                 />
               ))}
             </div>
@@ -294,6 +315,20 @@ export function DashboardView({
             )
           }
           currentApplication={applicationsMap.get(selectedJob.id) || null}
+          onApplicationUpdated={handleApplicationUpdated}
+          onPrepareApplication={handlePrepareApplication}
+        />
+      )}
+
+      {/* Tailored Application Materials Workspace (Phase 5) */}
+      {tailoringData && (
+        <TailoredMaterialsModal
+          isOpen={Boolean(tailoringData)}
+          onClose={() => setTailoringData(null)}
+          job={tailoringData.job}
+          candidate={tailoringData.candidate}
+          initialMaterials={tailoringData.materials}
+          initialApplication={tailoringData.application}
           onApplicationUpdated={handleApplicationUpdated}
         />
       )}

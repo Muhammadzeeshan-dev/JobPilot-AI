@@ -35,6 +35,7 @@ interface JobDetailModalProps {
   fitEvaluation: FitEvaluationResult;
   currentApplication?: ApplicationWithJob | null;
   onApplicationUpdated?: (application: ApplicationWithJob) => void;
+  onPrepareApplication?: (job: DashboardJobItem) => void;
 }
 
 export function JobDetailModal({
@@ -44,6 +45,7 @@ export function JobDetailModal({
   fitEvaluation,
   currentApplication,
   onApplicationUpdated,
+  onPrepareApplication,
 }: JobDetailModalProps) {
   const [appState, setAppState] = useState<ApplicationWithJob | null>(
     currentApplication ?? null
@@ -517,6 +519,21 @@ export function JobDetailModal({
           <button type="button" className="btn-secondary" onClick={onClose}>
             Close
           </button>
+
+          {onPrepareApplication && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ color: 'var(--accent-violet)', borderColor: 'rgba(129, 140, 248, 0.35)' }}
+              onClick={() => {
+                onClose();
+                onPrepareApplication(job);
+              }}
+            >
+              <Sparkles size={14} />
+              <span>Prepare Application Materials</span>
+            </button>
+          )}
 
           {job.url && /^https?:\/\//i.test(job.url) ? (
             <a
