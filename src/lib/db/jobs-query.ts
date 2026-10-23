@@ -124,9 +124,14 @@ export async function getDashboardJobs(
       );
     }
 
-    // 2. Source filter by slug
+    // 2. Source filter by slug (subquery allows index scan without join during candidate scan)
     if (options.source && options.source !== 'all' && options.source.trim()) {
-      conditions.push(eq(jobSources.slug, options.source.trim()));
+      conditions.push(
+        eq(
+          jobs.sourceId,
+          sql<number>`(SELECT id FROM ${jobSources} WHERE ${jobSources.slug} = ${options.source.trim()} LIMIT 1)`
+        )
+      );
     }
 
     // 3. Remote filter
@@ -164,39 +169,54 @@ export async function getDashboardJobs(
         }
       }
 
-      // Fetch candidate pool matching the user's filters (bounded up to 200 for fast serverless execution)
-      const rows = await db
+      // Extract candidate target role keywords to prioritize high-fit vacancies into Stage 1 candidate pool
+      const roleTerms = (profile.preferredRoles ?? [])
+        .map((r) => r.trim().toLowerCase())
+        .filter((r) => r.length > 1);
+
+      const targetTerms = Array.from(
+        new Set([...roleTerms, 'software', 'engineer', 'developer', 'frontend', 'backend', 'full stack'])
+      );
+
+      const relevanceConditions = targetTerms.map(
+        (term) => or(
+          ilike(jobs.title, `%${term}%`),
+          ilike(jobs.normalizedTitle, `%${term}%`)
+        )!
+      );
+
+      const candidateOrderBy = sql`
+        CASE
+          WHEN ${or(...relevanceConditions)} THEN 0
+          ELSE 1
+        END ASC,
+        ${jobs.publishedAt} DESC NULLS LAST,
+        ${jobs.discoveredAt} DESC
+      `;
+
+      // Stage 1: Fast lean candidate scan fetching strictly the 10 metadata & snippet fields needed for ranking.
+      // Bounded to 250 high-relevance candidates for sub-2s execution over serverless HTTP without network timeouts.
+      const candidateRows = await db
         .select({
           id: jobs.id,
-          sourceJobId: jobs.sourceJobId,
           title: jobs.title,
-          normalizedTitle: jobs.normalizedTitle,
           company: jobs.company,
           location: jobs.location,
           isRemote: jobs.isRemote,
           jobType: jobs.jobType,
-          url: jobs.url,
-          canonicalUrl: jobs.canonicalUrl,
-          descriptionSnippet: sql<string>`substring(${jobs.description} from 1 for 1000)`,
-          salarySnippet: jobs.salarySnippet,
           publishedAt: jobs.publishedAt,
           discoveredAt: jobs.discoveredAt,
-          lastSeenAt: jobs.lastSeenAt,
           eligibilityStatus: jobs.eligibilityStatus,
-          eligibilityConfidence: jobs.eligibilityConfidence,
-          eligibilityReasons: jobs.eligibilityReasons,
-          sourceName: jobSources.name,
-          sourceSlug: jobSources.slug,
+          descriptionSnippet: sql<string>`substring(${jobs.description} from 1 for 1000)`,
         })
         .from(jobs)
-        .leftJoin(jobSources, eq(jobs.sourceId, jobSources.id))
         .where(whereClause)
-        .orderBy(sql`${jobs.publishedAt} DESC NULLS LAST, ${jobs.discoveredAt} DESC`)
-        .limit(200);
+        .orderBy(candidateOrderBy)
+        .limit(250);
 
-      // Rank and/or filter across candidate pool using deterministic matching service
+      // Stage 2: Rank and/or filter candidate pool using deterministic matching service
       const rankedResult = rankJobsByFit(
-        rows.map((r) => ({
+        candidateRows.map((r) => ({
           ...r,
           description: r.descriptionSnippet,
           eligibilityStatus: (['confirmed', 'likely', 'unknown', 'not_eligible'].includes(r.eligibilityStatus)
@@ -204,56 +224,93 @@ export async function getDashboardJobs(
             : 'unknown') as DashboardJobItem['eligibilityStatus'],
           publishedAt: r.publishedAt ? new Date(r.publishedAt) : null,
           discoveredAt: new Date(r.discoveredAt),
-          lastSeenAt: new Date(r.lastSeenAt),
         })),
         profile,
         { sort: options.sort, minFit, page, pageSize }
       );
 
-      // Phase 2: Fetch full description for ONLY the 20 paginated items to avoid payload bloat
+      // Stage 3: Hydrate ONLY the <=20 paginated items with full metadata and full description
       const paginatedIds = rankedResult.rankedJobs.map((r) => r.job.id).filter(Boolean);
-      const fullDescriptionsMap = new Map<number, string>();
+      const fullHydratedMap = new Map<
+        number,
+        {
+          sourceJobId: string;
+          url: string;
+          canonicalUrl: string;
+          description: string | null;
+          salarySnippet: string | null;
+          lastSeenAt: Date;
+          eligibilityConfidence: number;
+          eligibilityReasons: string | null;
+          sourceName: string;
+          sourceSlug: string;
+        }
+      >();
 
       if (paginatedIds.length > 0) {
         try {
-          const fullDescRows = await db
-            .select({ id: jobs.id, description: jobs.description })
+          const hydratedRows = await db
+            .select({
+              id: jobs.id,
+              sourceJobId: jobs.sourceJobId,
+              url: jobs.url,
+              canonicalUrl: jobs.canonicalUrl,
+              description: jobs.description,
+              salarySnippet: jobs.salarySnippet,
+              lastSeenAt: jobs.lastSeenAt,
+              eligibilityConfidence: jobs.eligibilityConfidence,
+              eligibilityReasons: jobs.eligibilityReasons,
+              sourceName: jobSources.name,
+              sourceSlug: jobSources.slug,
+            })
             .from(jobs)
+            .leftJoin(jobSources, eq(jobs.sourceId, jobSources.id))
             .where(sql`${jobs.id} IN (${sql.join(paginatedIds.map((id) => sql`${id}`), sql`, `)})`);
-          for (const row of fullDescRows) {
-            if (row.description) {
-              fullDescriptionsMap.set(row.id, row.description);
-            }
+
+          for (const row of hydratedRows) {
+            fullHydratedMap.set(row.id, {
+              sourceJobId: row.sourceJobId,
+              url: row.url,
+              canonicalUrl: row.canonicalUrl,
+              description: row.description,
+              salarySnippet: row.salarySnippet,
+              lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt) : new Date(),
+              eligibilityConfidence: row.eligibilityConfidence,
+              eligibilityReasons: row.eligibilityReasons,
+              sourceName: row.sourceName ?? 'External Feed',
+              sourceSlug: row.sourceSlug ?? 'unknown',
+            });
           }
-        } catch (descErr) {
-          console.warn('Fallback: could not fetch full descriptions for paginated items:', descErr);
+        } catch (hydrateErr) {
+          console.warn('Fallback: could not hydrate full details for paginated items:', hydrateErr);
         }
       }
 
-      // Map only the paginated 20 jobs to DashboardJobItem with full formatted descriptions
+      // Stage 4: Map only the paginated items to DashboardJobItem with full formatted descriptions
       const mappedJobs: DashboardJobItem[] = rankedResult.rankedJobs.map(({ job: r, fitEvaluation }) => {
-        const fullDesc = fullDescriptionsMap.get(r.id) ?? r.descriptionSnippet;
+        const full = fullHydratedMap.get(r.id);
+        const rawDesc = full?.description ?? r.descriptionSnippet;
         return {
           id: r.id,
-          sourceJobId: r.sourceJobId,
+          sourceJobId: full?.sourceJobId ?? String(r.id),
           title: r.title,
           company: r.company,
           location: r.location,
           isRemote: r.isRemote,
           jobType: r.jobType,
-          url: r.url,
-          canonicalUrl: r.canonicalUrl,
-          description: formatJobDescription(fullDesc),
-          descriptionExcerpt: cleanDescriptionExcerpt(fullDesc, 220),
-          salarySnippet: r.salarySnippet,
+          url: full?.url ?? '',
+          canonicalUrl: full?.canonicalUrl ?? full?.url ?? '',
+          description: formatJobDescription(rawDesc),
+          descriptionExcerpt: cleanDescriptionExcerpt(rawDesc, 220),
+          salarySnippet: full?.salarySnippet ?? null,
           publishedAt: r.publishedAt,
           discoveredAt: r.discoveredAt,
-          lastSeenAt: r.lastSeenAt,
+          lastSeenAt: full?.lastSeenAt ?? r.discoveredAt,
           eligibilityStatus: r.eligibilityStatus,
-          eligibilityConfidence: r.eligibilityConfidence,
-          eligibilityReasons: parseReasons(r.eligibilityReasons),
-          sourceName: r.sourceName ?? 'External Feed',
-          sourceSlug: r.sourceSlug ?? 'unknown',
+          eligibilityConfidence: full?.eligibilityConfidence ?? 0,
+          eligibilityReasons: parseReasons(full?.eligibilityReasons),
+          sourceName: full?.sourceName ?? 'External Feed',
+          sourceSlug: full?.sourceSlug ?? 'unknown',
           fitEvaluation,
         };
       });
