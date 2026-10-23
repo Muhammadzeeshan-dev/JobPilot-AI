@@ -26,4 +26,11 @@ export const APPROVED_SOURCE_SEEDS: SeedSource[] = [
     feedUrl: 'https://jobicy.com/api/v2/remote-jobs?count=50',
     pollIntervalMinutes: 360, // 6 hours
   },
+  {
+    name: 'Pakistan Tech ATS',
+    slug: 'pakistan-tech-ats',
+    baseUrl: 'https://boards-api.greenhouse.io',
+    feedUrl: 'https://boards-api.greenhouse.io/v1/boards/joblogic/jobs?content=true',
+    pollIntervalMinutes: 360, // 6 hours
+  },
 ];

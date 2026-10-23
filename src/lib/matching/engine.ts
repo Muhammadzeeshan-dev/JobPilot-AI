@@ -4,6 +4,7 @@ import type {
   FitEvaluationResult,
   FitReason,
   FitGrade,
+  PakistanPriorityTier,
 } from './types.ts';
 import {
   extractSkillsFromText,
@@ -11,6 +12,12 @@ import {
   CANONICAL_SKILLS,
   SKILL_CLUSTERS,
 } from './keywords.ts';
+import {
+  determinePakistanPriorityTier,
+  isPakistanLocation,
+} from './pakistan.ts';
+
+export { determinePakistanPriorityTier, isPakistanLocation };
 
 // Backward compatibility alias
 export const extractMentionedSkills = extractSkillsFromText;
@@ -189,35 +196,45 @@ export function calculateJobFitScore(
     remoteScore = 80;
   }
 
-  // 4. GEOGRAPHIC ELIGIBILITY (20% Weight)
+  // 4. GEOGRAPHIC ELIGIBILITY (20% Weight) & PAKISTAN PRIORITY TIER
+  const pakistanTier = determinePakistanPriorityTier(job);
   let eligibilityScore = 50;
-  switch (job.eligibilityStatus) {
-    case 'confirmed':
+
+  switch (pakistanTier) {
+    case 1:
       eligibilityScore = 100;
       reasons.push({
         type: 'match',
         category: 'eligibility',
-        message: 'Confirmed Pakistan-eligible / South Asia or global hiring jurisdiction.',
+        message: `Top Location Priority (Tier 1): Domestic vacancy physically located in Pakistan (${job.location ?? 'Pakistan'}).`,
       });
       break;
-    case 'likely':
+    case 2:
+      eligibilityScore = 100;
+      reasons.push({
+        type: 'match',
+        category: 'eligibility',
+        message: 'Location Priority (Tier 2): Remote vacancy explicitly verified open to applicants in Pakistan.',
+      });
+      break;
+    case 3:
       eligibilityScore = 85;
       reasons.push({
         type: 'match',
         category: 'eligibility',
-        message: 'Likely global remote: international contractor or EOR indicators detected.',
+        message: 'Location Priority (Tier 3): Global remote vacancy with international contractor or EOR indicators.',
       });
       break;
-    case 'unknown':
+    case 4:
       eligibilityScore = 50;
       reasons.push({
         type: 'unknown',
         category: 'eligibility',
-        message: 'Generic remote label: employer tax and work authorization boundaries not specified.',
+        message: 'Location Priority (Tier 4): Generic remote/unverified: employer tax and work authorization boundaries not specified.',
       });
       warnings.push('Verify exact international contracting / B2B support during application review.');
       break;
-    case 'not_eligible':
+    case 5:
       eligibilityScore = 0;
       reasons.push({
         type: 'mismatch',
@@ -260,6 +277,7 @@ export function calculateJobFitScore(
     missingSkills,
     reasons,
     warnings,
+    pakistanTier,
   };
 }
 

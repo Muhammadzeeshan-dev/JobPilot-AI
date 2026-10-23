@@ -187,11 +187,30 @@ export async function getDashboardJobs(
 
       const candidateOrderBy = sql`
         CASE
-          WHEN ${or(...relevanceConditions)} THEN 0
-          ELSE 1
+          -- Bucket 0: Physical Pakistan domestic listings (always prioritized into candidate intake)
+          WHEN ${jobs.location} ILIKE '%pakistan%' 
+            OR ${jobs.location} ILIKE '%lahore%' 
+            OR ${jobs.location} ILIKE '%karachi%' 
+            OR ${jobs.location} ILIKE '%islamabad%'
+            OR ${jobs.location} ILIKE '%rawalpindi%'
+            OR ${jobs.location} ILIKE '%faisalabad%'
+            OR ${jobs.location} ILIKE '%peshawar%'
+            OR ${jobs.location} ILIKE '%sindh%' THEN 0
+          -- Bucket 1: Target role-relevant engineering vacancies (matches profile target roles or tech terms)
+          WHEN ${or(...relevanceConditions)} THEN 1
+          -- Bucket 2: Non-relevant or general vacancies
+          ELSE 2
+        END ASC,
+        CASE
+          -- Sub-priority within bucket: confirmed > likely > unknown > not_eligible
+          WHEN ${jobs.eligibilityStatus} = 'confirmed' THEN 0
+          WHEN ${jobs.eligibilityStatus} = 'likely' THEN 1
+          WHEN ${jobs.eligibilityStatus} = 'unknown' THEN 2
+          ELSE 3
         END ASC,
         ${jobs.publishedAt} DESC NULLS LAST,
-        ${jobs.discoveredAt} DESC
+        ${jobs.discoveredAt} DESC,
+        ${jobs.id} DESC
       `;
 
       // Stage 1: Fast lean candidate scan fetching strictly the 10 metadata & snippet fields needed for ranking.

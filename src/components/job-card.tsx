@@ -17,6 +17,7 @@ import {
 import type { DashboardJobItem } from '@/lib/db/jobs-query';
 import type { FitEvaluationResult } from '@/lib/matching/types';
 import type { ApplicationWithJob } from '@/lib/applications/types';
+import { isPakistanLocation } from '@/lib/matching/pakistan';
 
 interface JobCardProps {
   job: DashboardJobItem;
@@ -53,37 +54,57 @@ export function JobCard({
   };
 
   const getEligibilityBadge = () => {
-    switch (job.eligibilityStatus) {
-      case 'confirmed':
-        return (
-          <span className="badge-eligibility confirmed" title="Explicitly open to Pakistan / Worldwide candidates">
-            <CheckCircle size={12} />
-            <span>Confirmed Open ({job.eligibilityConfidence}%)</span>
-          </span>
-        );
-      case 'likely':
-        return (
-          <span className="badge-eligibility likely" title="Global/worldwide remote with high hiring likelihood">
-            <Sparkles size={12} />
-            <span>Likely Remote ({job.eligibilityConfidence}%)</span>
-          </span>
-        );
-      case 'not_eligible':
-        return (
-          <span className="badge-eligibility not_eligible" title="Geographic, US-only, or citizenship restrictions apply">
-            <XCircle size={12} />
-            <span>Not Eligible</span>
-          </span>
-        );
-      case 'unknown':
-      default:
-        return (
-          <span className="badge-eligibility unknown" title="Generic remote label without explicit geographic clarity">
-            <HelpCircle size={12} />
-            <span>Unknown Policy</span>
-          </span>
-        );
+    // Top Priority Tier 1: Physically located in Pakistan (domestic vacancy)
+    if (isPakistanLocation(job.location) && job.eligibilityStatus !== 'not_eligible') {
+      return (
+        <span
+          className="badge-eligibility confirmed"
+          style={{ background: 'rgba(16, 185, 129, 0.18)', border: '1px solid rgba(16, 185, 129, 0.45)', color: '#34d399' }}
+          title={`Top Priority (Tier 1): Domestic vacancy physically located in Pakistan (${job.location ?? 'Pakistan'})`}
+        >
+          <MapPin size={12} />
+          <span>Pakistan (Domestic)</span>
+        </span>
+      );
     }
+
+    // Hard Veto (Tier 5): Explicitly disqualified / geogated (US-only, security clearance, etc.)
+    if (job.eligibilityStatus === 'not_eligible') {
+      return (
+        <span className="badge-eligibility not_eligible" title="Disqualified (Tier 5): Geographic, US-only, or citizenship restrictions apply">
+          <XCircle size={12} />
+          <span>Not Eligible</span>
+        </span>
+      );
+    }
+
+    // Priority Tier 2: Remote vacancy explicitly verified open to applicants in Pakistan
+    if (job.isRemote && job.eligibilityStatus === 'confirmed') {
+      return (
+        <span className="badge-eligibility confirmed" title="Priority (Tier 2): Remote vacancy explicitly verified open to applicants in Pakistan">
+          <CheckCircle size={12} />
+          <span>Open to Pakistan</span>
+        </span>
+      );
+    }
+
+    // Priority Tier 3: Remote vacancy with global contractor or EOR likelihood
+    if (job.isRemote && job.eligibilityStatus === 'likely') {
+      return (
+        <span className="badge-eligibility likely" title="Priority (Tier 3): Global remote vacancy with international contractor or EOR indicators">
+          <Sparkles size={12} />
+          <span>Likely Global Remote</span>
+        </span>
+      );
+    }
+
+    // Priority Tier 4: Unknown policy or unverified on-site/hybrid boundaries
+    return (
+      <span className="badge-eligibility unknown" title="Priority (Tier 4): Generic remote/unverified: employer tax and work authorization boundaries not specified">
+        <HelpCircle size={12} />
+        <span>Unknown Policy</span>
+      </span>
+    );
   };
 
   const getFitBadge = () => {

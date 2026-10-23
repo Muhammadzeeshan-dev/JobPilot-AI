@@ -1,5 +1,7 @@
 export type FitGrade = 'strong_match' | 'good_match' | 'moderate_match' | 'low_match';
 
+export type PakistanPriorityTier = 1 | 2 | 3 | 4 | 5;
+
 export interface FitReason {
   type: 'match' | 'partial' | 'unknown' | 'mismatch';
   category: 'skill' | 'role' | 'remote' | 'eligibility' | 'experience' | 'education';
@@ -18,6 +20,7 @@ export interface FitEvaluationResult {
   missingSkills: string[];
   reasons: FitReason[];
   warnings: string[];
+  pakistanTier?: PakistanPriorityTier;
 }
 
 export interface JobForFitEvaluation {

@@ -7,6 +7,7 @@ import type {
 import { RemoteOkAdapter } from './adapters/remoteok.ts';
 import { ArbeitnowAdapter } from './adapters/arbeitnow.ts';
 import { JobicyAdapter } from './adapters/jobicy.ts';
+import { PakistanTechAtsAdapter } from './adapters/pakistan-tech-ats.ts';
 
 export interface IngestionRunnerOptions {
   adapterSlugs?: string[];
@@ -52,7 +53,12 @@ export function resetIngestionLock(): void {
  * Default registered feed adapters for Tier 1 public feeds.
  */
 export function getDefaultAdapters(): JobFeedAdapter[] {
-  return [new RemoteOkAdapter(), new ArbeitnowAdapter(), new JobicyAdapter()];
+  return [
+    new RemoteOkAdapter(),
+    new ArbeitnowAdapter(),
+    new JobicyAdapter(),
+    new PakistanTechAtsAdapter(),
+  ];
 }
 
 /**

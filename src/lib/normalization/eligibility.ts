@@ -75,13 +75,8 @@ const CONFIRMATION_RULES: { id: string; regex: RegExp; explanation: string }[] =
   },
   {
     id: 'south_asia_regional_mention',
-    regex: /\b(south\s+asia|apac\s*\/\s*emea|emea\s*\/\s*apac)\b/i,
-    explanation: 'Explicitly encompasses South Asia or APAC/EMEA regional hiring boundaries.',
-  },
-  {
-    id: 'universal_eor_global_hire',
-    regex: /\b(hire\s+(globally|anywhere)\s+(in|across)\s+[0-9]+(\+)?\s*countries\s+(via|through)\s*(deel|remote\.com|oyster))\b/i,
-    explanation: 'Explicitly uses global Employer of Record (EOR) infrastructure in 100+ countries.',
+    regex: /\bsouth\s+asia\b/i,
+    explanation: 'Explicitly encompasses South Asia regional hiring boundaries.',
   },
 ];
 
@@ -98,6 +93,16 @@ const GLOBAL_LIKELY_RULES: { id: string; regex: RegExp; explanation: string }[] 
     id: 'contractor_or_eor_support',
     regex: /\b(b2b\s+contract|independent\s+contractor|eor|deel|remote\.com|oyster)\b/i,
     explanation: 'Mentions international B2B contractor or Employer of Record hiring mechanisms.',
+  },
+  {
+    id: 'universal_eor_global_hire',
+    regex: /\b(hire\s+(globally|anywhere)\s+(in|across)\s+[0-9]+(\+)?\s*countries\s+(via|through)\s*(deel|remote\.com|oyster))\b/i,
+    explanation: 'Mentions multi-country Employer of Record (EOR) hiring infrastructure.',
+  },
+  {
+    id: 'broad_regional_apac_emea',
+    regex: /\b(apac\s*\/\s*emea|emea\s*\/\s*apac)\b/i,
+    explanation: 'Broad APAC / EMEA regional phrasing without country-specific confirmation.',
   },
   {
     id: 'async_or_timezone_flexibility',

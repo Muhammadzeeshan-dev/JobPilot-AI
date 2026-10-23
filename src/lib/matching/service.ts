@@ -3,7 +3,9 @@ import type {
   JobForFitEvaluation,
   FitEvaluationResult,
 } from './types.ts';
-import { calculateJobFitScore } from './engine.ts';
+import { calculateJobFitScore, determinePakistanPriorityTier, isPakistanLocation } from './engine.ts';
+
+export { determinePakistanPriorityTier, isPakistanLocation };
 
 export interface JobWithFitEvaluation<T extends JobForFitEvaluation = JobForFitEvaluation> {
   job: T;
@@ -41,19 +43,29 @@ export function evaluateJobCandidateFit<T extends JobForFitEvaluation>(
 
 /**
  * Deterministically compares two evaluated jobs for 'best_match' ordering:
- * 1. Primary: Overall fit score descending (highest fit first).
- * 2. Secondary: Publication freshness descending (publishedAt with fallback to discoveredAt, nulls last).
- * 3. Stable Tie-breaker: Stable Job ID descending.
+ * 1. Primary: Pakistan-First Location Tier (Tier 1 Domestic > Tier 2 Remote Confirmed > Tier 3 Remote Likely > Tier 4 Unknown > Tier 5 Ineligible).
+ * 2. Secondary: Overall fit score descending (highest skill/role fit first within tier).
+ * 3. Tertiary: Publication freshness descending (publishedAt with fallback to discoveredAt, nulls last).
+ * 4. Stable Tie-breaker: Stable Job ID descending.
  */
 export function compareJobsForBestMatch<
-  T extends JobForFitEvaluation & { id?: number; publishedAt?: Date | null; discoveredAt?: Date }
->(a: JobWithFitEvaluation<T>, b: JobWithFitEvaluation<T>): number {
-  // 1. Primary: Fit score descending
+  TA extends JobForFitEvaluation & { id?: number; publishedAt?: Date | null; discoveredAt?: Date } = JobForFitEvaluation & { id?: number; publishedAt?: Date | null; discoveredAt?: Date },
+  TB extends JobForFitEvaluation & { id?: number; publishedAt?: Date | null; discoveredAt?: Date } = TA
+>(a: JobWithFitEvaluation<TA>, b: JobWithFitEvaluation<TB>): number {
+  // 1. Primary: Pakistan Priority Tier (Tier 1 < Tier 2 < Tier 3 < Tier 4 < Tier 5)
+  const tierA = a.fitEvaluation?.pakistanTier ?? determinePakistanPriorityTier(a.job);
+  const tierB = b.fitEvaluation?.pakistanTier ?? determinePakistanPriorityTier(b.job);
+
+  if (tierA !== tierB) {
+    return tierA - tierB;
+  }
+
+  // 2. Secondary: Overall fit score descending within the priority tier
   if (b.fitEvaluation.overallScore !== a.fitEvaluation.overallScore) {
     return b.fitEvaluation.overallScore - a.fitEvaluation.overallScore;
   }
 
-  // 2. Secondary: Freshness descending (publishedAt preferred; fallback to discoveredAt)
+  // 3. Tertiary: Freshness descending (publishedAt preferred; fallback to discoveredAt)
   const timeA = a.job.publishedAt instanceof Date
     ? a.job.publishedAt.getTime()
     : a.job.discoveredAt instanceof Date
@@ -70,7 +82,7 @@ export function compareJobsForBestMatch<
     return timeB - timeA;
   }
 
-  // 3. Stable Tie-breaker: Job ID descending
+  // 4. Stable Tie-breaker: Job ID descending
   const idA = typeof a.job.id === 'number' ? a.job.id : 0;
   const idB = typeof b.job.id === 'number' ? b.job.id : 0;
   return idB - idA;
