@@ -1,0 +1,36 @@
+name: Daily Job Ingestion Sync
+
+on:
+  schedule:
+    # 06:00 UTC daily (11:00 AM PKT / 01:00 AM EST)
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Trigger Job Ingestion Sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Daily Sync Endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Warning: CRON_SECRET is not configured in GitHub Repository Secrets."
+            echo "Please configure CRON_SECRET and APP_URL in GitHub repo Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          TARGET_URL="${APP_URL:-https://jobpilot-ai.vercel.app}"
+          echo "Dispatching sync to ${TARGET_URL}/api/cron/sync..."
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${TARGET_URL}/api/cron/sync" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+          HTTP_BODY=$(echo "$RESPONSE" | sed '$d')
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
+          echo "HTTP Status: $HTTP_STATUS"
+          echo "Response: $HTTP_BODY"
+          if [ "$HTTP_STATUS" -ne 200 ] && [ "$HTTP_STATUS" -ne 409 ]; then
+            echo "Sync failed with status $HTTP_STATUS"
+            exit 1
+          fi

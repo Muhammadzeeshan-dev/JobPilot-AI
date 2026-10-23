@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { synchronizeFeeds } from '@/lib/sync/pipeline';
 import { DrizzleSyncRepository } from '@/lib/db/repository';
 import { withDistributedSyncLock } from '@/lib/sync/lock';
+import { verifyCronAuthorization } from '@/lib/sync/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // Allow sufficient time for all 3 feeds
@@ -20,19 +21,26 @@ export async function POST(request: Request) {
 }
 
 async function handleSync(request: Request) {
-  // 1. Authorization check
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const authHeader = request.headers.get('authorization');
-    const customHeader = request.headers.get('x-cron-secret');
-    const provided = authHeader?.replace(/^Bearer\s+/i, '') || customHeader;
-
-    if (provided !== cronSecret) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Invalid or missing cron secret' },
-        { status: 401 }
-      );
+  // 1. Authorization check — strictly fail closed in production
+  const auth = verifyCronAuthorization(
+    {
+      authorization: request.headers.get('authorization'),
+      'x-cron-secret': request.headers.get('x-cron-secret'),
+    },
+    {
+      CRON_SECRET: process.env.CRON_SECRET,
+      NODE_ENV: process.env.NODE_ENV,
     }
+  );
+
+  if (!auth.authorized) {
+    if (auth.statusCode === 500) {
+      console.error('[CRON_SYNC] CRON_SECRET is not configured in production environment. Failing closed.');
+    }
+    return NextResponse.json(
+      { error: auth.error },
+      { status: auth.statusCode ?? 401 }
+    );
   }
 
   // 2. Execute with distributed advisory lock
@@ -76,6 +84,7 @@ async function handleSync(request: Request) {
     totalFetched: stats.totalFetched,
     insertedCount: stats.insertedCount,
     updatedCount: stats.updatedCount,
+    unchangedCount: stats.unchangedCount,
     closedCount: stats.closedCount,
     inGraceCount: stats.inGraceCount,
     duplicateDroppedCount: stats.duplicateDroppedCount,
@@ -84,7 +93,9 @@ async function handleSync(request: Request) {
       isSuccess: h.isSuccess,
       totalFetched: h.totalFetched,
       validParsed: h.validParsed,
+      skippedMalformed: h.skippedMalformed,
       errorCount: h.errorCount,
+      errorMessage: h.errorMessage ?? null,
       durationMs: h.durationMs,
     })),
     durationMs: stats.durationMs,
